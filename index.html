@@ -582,6 +582,11 @@
               </button>
             </div>
           </div>
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+            <label for="settingWebhookToken" class="text-[11px] font-bold text-slate-600 shrink-0"><i class="fa-solid fa-key text-indigo-500 mr-1"></i>Sync Token <span class="font-normal text-slate-400">(optional)</span></label>
+            <input id="settingWebhookToken" type="password" oninput="settings.webhookToken = this.value.trim(); saveSettings();" placeholder="Must match API_SECRET in Apps Script Properties"
+              class="flex-1 min-w-0 px-3 py-1.5 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
         </div>
 
         <div class="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
@@ -1281,7 +1286,7 @@
 
     let products = [];
     let sales = [];
-    let settings = { storeName: 'My Sari-Sari Store', vendorDevice: '', deviceId: '', webhookUrl: '', lastSync: null, cameraPermissionGranted: false, scannerInputMode: 'camera', customCategories: [] };
+    let settings = { storeName: 'My Sari-Sari Store', vendorDevice: '', deviceId: '', webhookUrl: '', webhookToken: '', lastSync: null, cameraPermissionGranted: false, scannerInputMode: 'camera', customCategories: [] };
     let cart = [];
     let activeCategory = 'All';
     let selectedPaymentMethod = 'Cash';
@@ -1380,6 +1385,8 @@
       const vendorInput = document.getElementById('settingVendorDevice');
       if (vendorInput) vendorInput.value = settings.vendorDevice || '';
       document.getElementById('settingWebhookUrl').value = settings.webhookUrl || '';
+      const tokenInput = document.getElementById('settingWebhookToken');
+      if (tokenInput) tokenInput.value = settings.webhookToken || '';
       updateLastSyncBadge();
       updateCategoryDatalist();
       switchTab('pos');
@@ -1602,6 +1609,7 @@
         syncedAt: postTime,
         vendorDevice: settings.vendorDevice || '',
         deviceId: settings.deviceId || '',
+        token: (settings.webhookToken || '').trim(),
         ...payload
       };
       try {
@@ -3371,6 +3379,7 @@
         storeName: settings.storeName,
         vendorDevice: settings.vendorDevice || '',
         deviceId: settings.deviceId || '',
+        token: (settings.webhookToken || '').trim(),
         customCategories: Array.isArray(settings.customCategories) ? settings.customCategories : [],
         products,
         sales: {
@@ -3396,7 +3405,8 @@
 
     async function executeFullPull(url) {
       try {
-        const res = await fetch(`${url}?mode=full`);
+        const tokenParam = settings.webhookToken ? `&token=${encodeURIComponent(settings.webhookToken.trim())}` : '';
+        const res = await fetch(`${url}?mode=full${tokenParam}`);
         const data = await res.json();
         if (data.status !== 'ok') throw new Error(data.message || 'Pull failed');
         if (Array.isArray(data.products)) products = data.products;
@@ -3421,7 +3431,8 @@
     async function pullDeltaFromCloudWebhook(url, silent = false, postedAt = null) {
       try {
         const flushed = await flushPendingSyncQueue(url);
-        const res = await fetch(`${url}?since=${encodeURIComponent(settings.lastSync || '')}&deviceId=${encodeURIComponent(settings.deviceId || '')}`);
+        const tokenParam = settings.webhookToken ? `&token=${encodeURIComponent(settings.webhookToken.trim())}` : '';
+        const res = await fetch(`${url}?since=${encodeURIComponent(settings.lastSync || '')}&deviceId=${encodeURIComponent(settings.deviceId || '')}${tokenParam}`);
         const data = await res.json();
         if (data.status !== 'ok') throw new Error('Delta failed');
         const allEvents = Array.isArray(data.events) ? data.events : [];
@@ -3499,6 +3510,8 @@
           const v = document.getElementById('settingVendorDevice');
           if (v) v.value = settings.vendorDevice || '';
           document.getElementById('settingWebhookUrl').value = settings.webhookUrl || '';
+          const tok = document.getElementById('settingWebhookToken');
+          if (tok) tok.value = settings.webhookToken || '';
           updateLastSyncBadge();
           syncCartWithProducts();
           renderInventory(); renderPOS(); renderSales(); renderCart();
