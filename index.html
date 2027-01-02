@@ -978,24 +978,13 @@
         </button>
       </div>
       <div class="p-4 space-y-3 overflow-y-auto">
-        <div class="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl shrink-0">
-          <button type="button" id="scanTabCamera" onclick="setScannerInputMode('camera')"
-            class="py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition bg-white text-indigo-600 shadow-sm">
-            <i class="fa-solid fa-camera"></i> Camera
-          </button>
-          <button type="button" id="scanTabLaser" onclick="setScannerInputMode('laser')"
-            class="py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition text-slate-600 hover:text-slate-900">
-            <i class="fa-solid fa-barcode"></i> Laser Scanner
-          </button>
-        </div>
-
         <div id="scannerCameraWrap" class="space-y-3">
           <div class="relative rounded-xl overflow-hidden bg-slate-900 min-h-[180px] max-h-[42dvh] flex items-center justify-center">
             <div id="qrReader" class="w-full"></div>
             <div id="scannerPlaceholder" class="hidden absolute inset-0 flex flex-col items-center justify-center text-center p-4 text-slate-300 bg-slate-900/95">
               <i class="fa-solid fa-camera-slash text-2xl mb-2 text-slate-400"></i>
               <p class="text-xs font-bold">Camera unavailable or permission denied</p>
-              <p class="text-[11px] text-slate-400 mt-1">Switch to Laser Scanner, upload an image, or type below.</p>
+              <p class="text-[11px] text-slate-400 mt-1">Upload an image below or use a hardware laser scanner.</p>
             </div>
           </div>
           <label class="w-full py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition">
@@ -1004,23 +993,7 @@
           </label>
         </div>
 
-        <div id="scannerLaserWrap" class="hidden rounded-xl border-2 border-dashed border-indigo-200 bg-indigo-50/60 p-5 text-center space-y-2">
-          <div class="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-600 mx-auto flex items-center justify-center text-xl">
-            <i class="fa-solid fa-barcode"></i>
-          </div>
-          <p class="text-xs font-bold text-indigo-900">Ready for USB / Wireless Laser Scanner</p>
-          <p class="text-[11px] text-indigo-700/80">Point your scanner at a barcode and pull the trigger. Camera preview is paused to save battery & screen space.</p>
-        </div>
-
         <div id="scannerResultBox" class="hidden"></div>
-
-        <div class="flex items-center gap-2 pt-1 border-t border-slate-100">
-          <input id="manualScanInput" type="text" placeholder="Scan or type SKU / barcode..."
-            onkeydown="if(event.key==='Enter'){ event.preventDefault(); handleScanResult(this.value.trim()); }"
-            class="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-          <button type="button" onclick="handleScanResult(document.getElementById('manualScanInput').value.trim())"
-            class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0">Find</button>
-        </div>
       </div>
     </div>
   </div>
@@ -1507,7 +1480,6 @@
     let isScannerPaused = false;
     let lastScannedProductId = null;
     let scannerMode = 'pos';
-    let scannerInputMode = 'camera';
 
     let activeStockProductId = null;
     let stockModalMode = 'add';
@@ -2760,12 +2732,11 @@
       const modal = document.getElementById('scannerModal');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      document.getElementById('manualScanInput').value = '';
       document.getElementById('scannerResultBox').classList.add('hidden');
       document.getElementById('scannerPlaceholder').classList.add('hidden');
+      document.getElementById('scannerCameraWrap').classList.remove('hidden');
       lastScannedProductId = null;
-      const savedMode = settings.scannerInputMode === 'laser' ? 'laser' : 'camera';
-      setScannerInputMode(savedMode);
+      startCameraScanner();
     }
 
     function openScannerForProductSku() { openScannerModal('fillSku'); }
@@ -2776,31 +2747,6 @@
       modal.classList.add('hidden');
       modal.classList.remove('flex');
       scannerMode = 'pos';
-    }
-
-    async function setScannerInputMode(inputMode) {
-      scannerInputMode = inputMode === 'laser' ? 'laser' : 'camera';
-      settings.scannerInputMode = scannerInputMode;
-      saveSettings();
-      const camTab = document.getElementById('scanTabCamera');
-      const laserTab = document.getElementById('scanTabLaser');
-      const camWrap = document.getElementById('scannerCameraWrap');
-      const laserWrap = document.getElementById('scannerLaserWrap');
-      if (camTab && laserTab) {
-        camTab.className = `py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${scannerInputMode === 'camera' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`;
-        laserTab.className = `py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${scannerInputMode === 'laser' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`;
-      }
-      if (camWrap) camWrap.classList.toggle('hidden', scannerInputMode !== 'camera');
-      if (laserWrap) laserWrap.classList.toggle('hidden', scannerInputMode !== 'laser');
-      if (scannerInputMode === 'laser') {
-        await stopCameraScanner();
-        setTimeout(() => {
-          const input = document.getElementById('manualScanInput');
-          if (input) input.focus();
-        }, 50);
-      } else {
-        await startCameraScanner();
-      }
     }
 
     function playScanBeep() {
@@ -2890,17 +2836,9 @@
     async function rescanQR() {
       lastScannedProductId = null;
       document.getElementById('scannerResultBox').classList.add('hidden');
-      document.getElementById('manualScanInput').value = '';
       const camWrap = document.getElementById('scannerCameraWrap');
-      const laserWrap = document.getElementById('scannerLaserWrap');
-      if (scannerInputMode === 'laser') {
-        if (laserWrap) laserWrap.classList.remove('hidden');
-        const input = document.getElementById('manualScanInput');
-        if (input) input.focus();
-      } else {
-        if (camWrap) camWrap.classList.remove('hidden');
-        await startCameraScanner();
-      }
+      if (camWrap) camWrap.classList.remove('hidden');
+      await startCameraScanner();
     }
 
     function handleScanResult(code) {
@@ -2947,11 +2885,9 @@
       const prod = products.find(p => String(p.sku ?? '').toLowerCase() === code.toLowerCase());
       const resultBox = document.getElementById('scannerResultBox');
       const camWrap = document.getElementById('scannerCameraWrap');
-      const laserWrap = document.getElementById('scannerLaserWrap');
       resultBox.classList.remove('hidden');
       pauseCameraScanner();
       if (camWrap) camWrap.classList.add('hidden');
-      if (laserWrap) laserWrap.classList.add('hidden');
       if (prod) {
         playScanBeep();
         lastScannedProductId = prod.id;
@@ -2977,7 +2913,7 @@
             </button>
             <button type="button" onclick="rescanQR()"
               class="w-full py-2.5 rounded-xl bg-white hover:bg-emerald-100/60 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center justify-center gap-2 transition">
-              <i class="fa-solid ${scannerInputMode === 'laser' ? 'fa-barcode' : 'fa-camera'}"></i> Scan Again
+              <i class="fa-solid fa-camera"></i> Scan Again
             </button>
           </div>`;
       } else {
@@ -5472,11 +5408,30 @@
         if (code.length >= 3) {
           e.preventDefault();
           const scannerOpen = !document.getElementById('scannerModal').classList.contains('hidden');
-          if (scannerOpen) handleScanResult(code);
-          else {
-            const prod = products.find(p => String(p.sku ?? '').toLowerCase() === code.toLowerCase());
-            if (prod) { playScanBeep(); addToCart(prod.id); showToast(`Scanned: ${prod.name}`); }
-            else showToast(`No product found for barcode: ${code}`, 'error');
+          if (scannerOpen) {
+            handleScanResult(code);
+          } else {
+            const onInventoryTab = !document.getElementById('tab-inventory').classList.contains('hidden');
+            if (onInventoryTab) {
+              playScanBeep();
+              invSearchFromScan = true;
+              const invSearchEl = document.getElementById('invSearch');
+              if (invSearchEl) invSearchEl.value = code;
+              toggleClearBtn('invSearch');
+              renderInventory();
+            } else {
+              const prod = products.find(p => String(p.sku ?? '').toLowerCase() === code.toLowerCase());
+              if (prod) {
+                playScanBeep();
+                addToCart(prod.id);
+              } else {
+                const posSearchEl = document.getElementById('posSearch');
+                if (posSearchEl) posSearchEl.value = code;
+                toggleClearBtn('posSearch');
+                renderPOSProducts();
+                showToast(`No product found for barcode: ${code}`, 'error');
+              }
+            }
           }
         }
         return;
