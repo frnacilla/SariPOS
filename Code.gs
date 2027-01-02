@@ -82,11 +82,15 @@ function findRowById(sheet, idColIndex, targetId) {
 
 // Converters: App objects -> Spreadsheet rows
 function productToRow(p) {
+  // Store all assigned categories as a comma-separated string in the existing Category column
+  const catsStr = Array.isArray(p.categories) && p.categories.length > 0
+    ? p.categories.join(', ')
+    : (p.category || 'General');
   return [
     sanitizeCell(p.id || ''),
     sanitizeCell(p.sku || ''),
     sanitizeCell(p.name || ''),
-    sanitizeCell(p.category || ''),
+    sanitizeCell(catsStr),
     p.cost ?? 0,
     p.price ?? 0,
     p.stock ?? 0,
@@ -312,11 +316,14 @@ function doGet(e) {
       const products = invRows.slice(1).map(r => {
         let loadTiers = [];
         try { loadTiers = r[12] ? JSON.parse(r[12]) : []; } catch (err) {}
+        const rawCats = String(r[3] ?? '').split(',').map(c => c.trim()).filter(Boolean);
+        const categories = rawCats.length > 0 ? rawCats : ['General'];
         return {
           id: r[0],
           sku: String(r[1] ?? ''),
           name: r[2],
-          category: r[3],
+          category: categories[0],
+          categories,
           cost: Number(r[4]) || 0,
           price: Number(r[5]) || 0,
           stock: Number(r[6]) || 0,

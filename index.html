@@ -2125,7 +2125,18 @@
     function saveProducts() {
       buildSearchIndex();
       idbSet(STORAGE_KEYS.PRODUCTS, products);
-      try { localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products)); } catch (e) {}
+    }
+    function saveSales() {
+      idbSet(STORAGE_KEYS.SALES, sales);
+    }
+    function saveSettings() {
+      idbSet(STORAGE_KEYS.SETTINGS, settings);
+    }
+    function saveCart() {
+      idbSet(STORAGE_KEYS.CART, cart);
+    }
+    function savePendingQueue() {
+      idbSet(PENDING_QUEUE_KEY, pendingSyncQueue);
     }
     function saveSales() {
       idbSet(STORAGE_KEYS.SALES, sales);
