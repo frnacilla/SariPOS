@@ -768,9 +768,17 @@
             </div>
           </div>
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">Category *</label>
-            <div class="flex items-center gap-1.5">
-              <select id="prodCategory" required class="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"></select>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Categories *</label>
+            <div class="flex items-start gap-1.5">
+              <div id="prodCategoryMultiWrap" class="relative flex-1 min-w-0">
+                <button type="button" id="prodCategoryTrigger" onclick="toggleProdCategoryDropdown()"
+                  class="w-full min-h-[38px] px-3 py-1.5 border border-slate-300 rounded-xl text-sm bg-white hover:border-indigo-400 focus:ring-2 focus:ring-indigo-500 focus:outline-none flex items-center justify-between gap-2 text-left transition">
+                  <span id="prodCategoryTriggerText" class="flex flex-wrap gap-1 min-w-0 flex-1 text-xs text-slate-700"></span>
+                  <i id="prodCategoryChevron" class="fa-solid fa-chevron-down text-[11px] text-slate-400 shrink-0 transition-transform"></i>
+                </button>
+                <div id="prodCategoryDropdown"
+                  class="hidden absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-xl z-40 p-1.5 space-y-0.5"></div>
+              </div>
               <button type="button" onclick="openCategoryModal()" title="Manage Categories" class="shrink-0 w-9 h-9 rounded-xl bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 flex items-center justify-center transition">
                 <i class="fa-solid fa-tags text-xs"></i>
               </button>
@@ -1519,6 +1527,7 @@
     const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const PENDING_QUEUE_KEY = 'saripos_pending_sync_queue_v1';
     let pendingSyncQueue = [];
+    let selectedProdCategories = ['General'];
 
     // Performance: Lightweight IndexedDB Wrapper (with automatic localStorage fallback/migration)
     const IDB_NAME = 'SariPOS_DB';
@@ -1574,9 +1583,26 @@
       });
     }
 
+    // Category Normalization Helpers (Multi-category support with backward compatibility)
+    function getProductCategories(p) {
+      if (!p) return ['General'];
+      let raw = [];
+      if (Array.isArray(p.categories)) {
+        raw = p.categories;
+      } else if (typeof p.category === 'string' && p.category.trim()) {
+        raw = p.category.split(',');
+      }
+      const cleaned = [...new Set(raw.map(c => String(c ?? '').trim()).filter(Boolean))];
+      return cleaned.length > 0 ? cleaned : ['General'];
+    }
+
+    function formatProductCategories(p) {
+      return getProductCategories(p).join(', ');
+    }
+
     // Performance: Pre-compute lowercase search string on products
     function computeProductSearchText(p) {
-      return `${p?.name ?? ''} ${p?.alias ?? ''} ${p?.sku ?? ''} ${p?.category ?? ''}`.toLowerCase();
+      return `${p?.name ?? ''} ${p?.alias ?? ''} ${p?.sku ?? ''} ${formatProductCategories(p)}`.toLowerCase();
     }
     function buildSearchIndex() {
       if (!Array.isArray(products)) return;
@@ -1900,17 +1926,68 @@
 
     function getAllCategories() {
       const saved = Array.isArray(settings.customCategories) ? settings.customCategories : [];
-      const dynamic = products.map(p => String(p.category ?? '').trim()).filter(Boolean);
+      const dynamic = products.flatMap(p => getProductCategories(p));
       return [...new Set([...DEFAULT_CATEGORIES, ...saved, ...dynamic])].filter(c => c !== '').sort((a, b) => a.localeCompare(b));
     }
 
     function updateCategoryDatalist() {
-      const sel = document.getElementById('prodCategory');
-      if (!sel) return;
-      const currentVal = sel.value;
-      const unique = getAllCategories();
-      sel.innerHTML = unique.map(cat => `<option value="${escapeHTML(cat)}">${escapeHTML(cat)}</option>`).join('');
-      if (currentVal && unique.includes(currentVal)) sel.value = currentVal;
+      renderProdCategoryDropdown();
+      updateProdCategoryTrigger();
+    }
+
+    function toggleProdCategoryDropdown() {
+      const dd = document.getElementById('prodCategoryDropdown');
+      const chev = document.getElementById('prodCategoryChevron');
+      if (!dd) return;
+      const willOpen = dd.classList.contains('hidden');
+      if (willOpen) renderProdCategoryDropdown();
+      dd.classList.toggle('hidden', !willOpen);
+      if (chev) chev.classList.toggle('rotate-180', willOpen);
+    }
+
+    function closeProdCategoryDropdown() {
+      const dd = document.getElementById('prodCategoryDropdown');
+      const chev = document.getElementById('prodCategoryChevron');
+      if (dd) dd.classList.add('hidden');
+      if (chev) chev.classList.remove('rotate-180');
+    }
+
+    function renderProdCategoryDropdown() {
+      const dd = document.getElementById('prodCategoryDropdown');
+      if (!dd) return;
+      const allCats = getAllCategories();
+      dd.innerHTML = allCats.map(cat => {
+        const checked = selectedProdCategories.includes(cat);
+        const safeAttr = escapeHTML(cat);
+        const safeJS = escapeJSAttr(cat);
+        return `
+          <label class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-indigo-50 cursor-pointer select-none transition">
+            <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleProductCategorySelection('${safeJS}', this.checked)"
+              class="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 shrink-0" />
+            <span class="text-xs font-semibold text-slate-700 truncate">${safeAttr}</span>
+          </label>`;
+      }).join('');
+    }
+
+    function toggleProductCategorySelection(catName, isChecked) {
+      if (isChecked) {
+        if (!selectedProdCategories.includes(catName)) selectedProdCategories.push(catName);
+      } else {
+        selectedProdCategories = selectedProdCategories.filter(c => c !== catName);
+      }
+      updateProdCategoryTrigger();
+    }
+
+    function updateProdCategoryTrigger() {
+      const textEl = document.getElementById('prodCategoryTriggerText');
+      if (!textEl) return;
+      if (!selectedProdCategories || selectedProdCategories.length === 0) {
+        textEl.innerHTML = `<span class="text-slate-400 font-normal">Select categories...</span>`;
+        return;
+      }
+      textEl.innerHTML = selectedProdCategories.map(cat =>
+        `<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 text-[11px] font-bold leading-tight">${escapeHTML(cat)}</span>`
+      ).join('');
     }
 
     function openCategoryModal() {
@@ -1934,7 +2011,7 @@
       if (!listEl) return;
       const cats = getAllCategories();
       listEl.innerHTML = cats.map(cat => {
-        const count = products.filter(p => String(p.category ?? '').trim() === cat).length;
+        const count = products.filter(p => getProductCategories(p).includes(cat)).length;
         const safeCat = escapeJSAttr(cat);
         const safeAttr = escapeHTML(cat);
         if (editingCategoryName === cat) {
@@ -2006,12 +2083,18 @@
       saveSettings();
       let updatedCount = 0;
       products.forEach(p => {
-        if (String(p.category ?? '').trim() === oldName) {
-          p.category = newName;
+        const cats = getProductCategories(p);
+        if (cats.includes(oldName)) {
+          const nextCats = [...new Set(cats.map(c => c === oldName ? newName : c))];
+          p.categories = nextCats;
+          p.category = nextCats[0];
           sendCloudEvent('product_upsert', { product: p });
           updatedCount++;
         }
       });
+      if (selectedProdCategories.includes(oldName)) {
+        selectedProdCategories = [...new Set(selectedProdCategories.map(c => c === oldName ? newName : c))];
+      }
       if (activeCategory === oldName) activeCategory = newName;
       if (activeInvCategory === oldName) activeInvCategory = newName;
       editingCategoryName = null;
@@ -2042,7 +2125,7 @@
 
     function deleteCategoryPrompt(catName, count) {
       const msg = count > 0
-        ? `Remove "${catName}"? ${count} product(s) in this category will be moved to "General".`
+        ? `Remove "${catName}"? Products using only this category will be moved to "General".`
         : `Remove category "${catName}"?`;
       showConfirm('Delete Category?', msg, () => {
         if (Array.isArray(settings.customCategories)) {
@@ -2050,11 +2133,16 @@
           saveSettings();
         }
         products.forEach(p => {
-          if (String(p.category ?? '').trim() === catName) {
-            p.category = 'General';
+          const cats = getProductCategories(p);
+          if (cats.includes(catName)) {
+            const nextCats = cats.filter(c => c !== catName);
+            p.categories = nextCats.length > 0 ? nextCats : ['General'];
+            p.category = p.categories[0];
             sendCloudEvent('product_upsert', { product: p });
           }
         });
+        selectedProdCategories = selectedProdCategories.filter(c => c !== catName);
+        if (selectedProdCategories.length === 0) selectedProdCategories = ['General'];
         if (activeCategory === catName) activeCategory = 'All';
         if (activeInvCategory === catName) activeInvCategory = 'All';
         saveProducts();
@@ -2236,7 +2324,7 @@
 
     function renderPOS() {
       posVisibleCount = PAGE_SIZE;
-      const categories = ['All', ...new Set(products.map(p => p.category))];
+      const categories = ['All', ...new Set(products.flatMap(p => getProductCategories(p)))];
       document.getElementById('posCategoryPills').innerHTML = categories.map(cat => `
         <button onclick="activeCategory='${escapeJSAttr(cat)}'; renderPOS();"
           class="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-bold shrink-0 transition ${activeCategory === cat ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
@@ -2282,7 +2370,7 @@
       if (!keepLimit) posVisibleCount = PAGE_SIZE;
       const q = document.getElementById('posSearch').value.trim().toLowerCase();
       const filtered = products.filter(p => {
-        const matchCat = activeCategory === 'All' || p.category === activeCategory;
+        const matchCat = activeCategory === 'All' || getProductCategories(p).includes(activeCategory);
         const matchQ = !q || (p._searchText ? p._searchText.includes(q) : computeProductSearchText(p).includes(q));
         return matchCat && matchQ;
       });
@@ -2517,7 +2605,7 @@
       const networks = Array.isArray(prod.loadNetworks) && prod.loadNetworks.length > 0 ? prod.loadNetworks : ['General'];
       selectedLoadNetwork = (editItem && editItem.loadNetwork && networks.includes(editItem.loadNetwork)) ? editItem.loadNetwork : networks[0];
       document.getElementById('loadModalName').textContent = prod.name;
-      document.getElementById('loadModalGroupLabel').textContent = prod.category || 'E-Load';
+      document.getElementById('loadModalGroupLabel').textContent = formatProductCategories(prod) || 'E-Load';
       document.getElementById('loadModalStock').textContent = fmtPHP(getLoadTotalStock(prod));
       document.getElementById('loadModalPhone').value = editItem ? (editItem.loadPhone || '') : '';
       document.getElementById('loadModalAmount').value = editItem ? (editItem.loadAmount || 10) : 10;
@@ -3011,6 +3099,10 @@
       const section = document.getElementById('creditCustomerSection');
       if (section && !section.contains(e.target)) {
         closeCreditCustomerDropdown();
+      }
+      const catWrap = document.getElementById('prodCategoryMultiWrap');
+      if (catWrap && !catWrap.contains(e.target)) {
+        closeProdCategoryDropdown();
       }
     });
 
@@ -3786,7 +3878,7 @@
 
     function renderInventory(keepLimit = false) {
       if (!keepLimit) invVisibleCount = PAGE_SIZE;
-      const categories = ['All', ...new Set(products.map(p => p.category).filter(Boolean))];
+      const categories = ['All', ...new Set(products.flatMap(p => getProductCategories(p)))];
       if (!categories.includes(activeInvCategory)) activeInvCategory = 'All';
       const invPills = document.getElementById('invCategoryPills');
       if (invPills) {
@@ -3808,7 +3900,7 @@
       document.getElementById('statLowStock').textContent = lowCount;
       updateInventoryAlertDots();
       const filtered = products.filter(p => {
-        const matchCat = activeInvCategory === 'All' || p.category === activeInvCategory;
+        const matchCat = activeInvCategory === 'All' || getProductCategories(p).includes(activeInvCategory);
         const matchQ = !q || (p._searchText ? p._searchText.includes(q) : computeProductSearchText(p).includes(q));
         const stockVal = p.pricingType === 'load' ? getLoadTotalStock(p) : p.stock;
         return matchCat && matchQ && (!lowOnly || stockVal <= p.threshold);
@@ -3830,11 +3922,14 @@
         const stockVal = isLoad ? getLoadTotalStock(p) : p.stock;
         const margin = isLoad ? 'Tiered' : (p.price > 0 ? (((p.price - p.cost) / p.price) * 100).toFixed(1) + '%' : '0.0%');
         const isLow = stockVal <= p.threshold;
+        const catBadges = getProductCategories(p).map(cat =>
+          `<span class="text-[11px] font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full whitespace-nowrap">${escapeHTML(cat)}</span>`
+        ).join('');
         return `
           <tr class="hover:bg-slate-50 transition">
             <td class="px-4 py-3 font-mono text-xs text-slate-500">${escapeHTML(p.sku)}</td>
             <td class="px-4 py-3 font-bold text-slate-800">${formatProductNameHTML(p)}</td>
-            <td class="px-4 py-3"><span class="text-xs font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">${escapeHTML(p.category)}</span></td>
+            <td class="px-4 py-3"><div class="flex flex-wrap gap-1">${catBadges}</div></td>
             <td class="px-4 py-3 text-right text-slate-600">${isLoad ? '1:1 PHP' : fmtPHP(p.cost)}</td>
             <td class="px-4 py-3 text-right font-bold text-indigo-600">${formatPriceBadge(p)}</td>
             <td class="px-4 py-3 text-right text-xs font-bold text-emerald-600">${margin}</td>
@@ -3878,7 +3973,7 @@
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0">
                   <p class="font-bold text-slate-900 text-sm truncate">${formatProductNameHTML(p)}</p>
-                  <p class="text-[11px] text-slate-500 font-mono truncate">${escapeHTML(p.sku)} · ${escapeHTML(p.category)}</p>
+                  <p class="text-[11px] text-slate-500 font-mono truncate">${escapeHTML(p.sku)} · ${escapeHTML(formatProductCategories(p))}</p>
                 </div>
                 <span class="text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${isLow ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'}">${isLoad ? fmtPHP(stockVal) : `${fmtQty(stockVal)} ${escapeHTML(unit)}`}</span>
               </div>
@@ -3969,7 +4064,7 @@
     function openProductModal(productId = null) {
       const modal = document.getElementById('productModal');
       document.getElementById('productForm').reset();
-      updateCategoryDatalist();
+      closeProdCategoryDropdown();
       document.getElementById('loadNetworksList').innerHTML = '';
       document.getElementById('loadTiersList').innerHTML = '';
       if (productId) {
@@ -3980,7 +4075,7 @@
         document.getElementById('prodSku').value = p.sku;
         document.getElementById('prodName').value = p.name;
         document.getElementById('prodAlias').value = p.alias || '';
-        document.getElementById('prodCategory').value = p.category || 'General';
+        selectedProdCategories = [...getProductCategories(p)];
         document.getElementById('prodCost').value = p.cost;
         document.getElementById('prodPrice').value = p.price;
         document.getElementById('prodStock').value = p.stock;
@@ -4007,7 +4102,7 @@
           document.getElementById('prodSku').value = existingMatch.sku || '';
           document.getElementById('prodName').value = existingMatch.name ? `${existingMatch.name} (Cloned)` : '';
           document.getElementById('prodAlias').value = existingMatch.alias || '';
-          document.getElementById('prodCategory').value = existingMatch.category || 'General';
+          selectedProdCategories = [...getProductCategories(existingMatch)];
           document.getElementById('prodCost').value = existingMatch.cost ?? 0;
           document.getElementById('prodPrice').value = existingMatch.price ?? 0;
           document.getElementById('prodStock').value = existingMatch.stock ?? 0;
@@ -4021,7 +4116,7 @@
           }
           showToast(`Cloned details from "${existingMatch.name}".`);
         } else {
-          document.getElementById('prodCategory').value = 'General';
+          selectedProdCategories = ['General'];
           document.getElementById('prodStock').value = 10;
           document.getElementById('prodPricingType').value = 'unit';
           document.getElementById('prodUnit').value = 'pcs';
@@ -4032,6 +4127,7 @@
           }
         }
       }
+      updateCategoryDatalist();
       updatePricingTypeUI();
       toggleClearBtn('prodSku');
       toggleClearBtn('prodName');
@@ -4041,6 +4137,7 @@
     }
 
     function closeProductModal() {
+      closeProdCategoryDropdown();
       const modal = document.getElementById('productModal');
       modal.classList.add('hidden');
       modal.classList.remove('flex');
@@ -4051,11 +4148,16 @@
       const id = document.getElementById('prodId').value;
       const sku = document.getElementById('prodSku').value.trim();
       const pricingType = document.getElementById('prodPricingType').value || 'unit';
+      const cleanedCats = [...new Set(selectedProdCategories.map(c => String(c ?? '').trim()).filter(Boolean))];
+      if (cleanedCats.length === 0) {
+        return showToast('Please select at least one category.', 'error');
+      }
       const data = {
         sku,
         name: document.getElementById('prodName').value.trim(),
         alias: (document.getElementById('prodAlias')?.value || '').trim(),
-        category: document.getElementById('prodCategory').value.trim() || 'General',
+        categories: cleanedCats,
+        category: cleanedCats[0],
         cost: parseFloat(document.getElementById('prodCost').value) || 0,
         price: parseFloat(document.getElementById('prodPrice').value) || 0,
         stock: parseFloat(document.getElementById('prodStock').value) || 0,
@@ -5230,6 +5332,7 @@
         const vals = {
           ...p,
           alias: p.alias || '',
+          category: formatProductCategories(p),
           pricingType: p.pricingType || 'unit',
           unit: p.unit || (p.pricingType === 'load' ? 'PHP' : 'pcs'),
           bundleQty: p.bundleQty ?? 1,
@@ -5283,12 +5386,15 @@
               try { loadTiers = JSON.parse(row.loadTiers); } catch (err) { loadTiers = []; }
             }
             const pricingType = row.pricingType || 'unit';
+            const parsedCats = [...new Set(String(row.category || 'General').split(',').map(s => s.trim()).filter(Boolean))];
+            const finalCats = parsedCats.length > 0 ? parsedCats : ['General'];
             imported.push({
               id: row.id || ('p_' + Date.now() + '_' + i),
               sku: String(row.sku || '').trim(),
               name: String(row.name || 'Unnamed Product').trim(),
               alias: String(row.alias || '').trim(),
-              category: String(row.category || 'General').trim() || 'General',
+              categories: finalCats,
+              category: finalCats[0],
               cost: parseFloat(row.cost) || 0,
               price: parseFloat(row.price) || 0,
               stock: parseFloat(row.stock) || 0,
