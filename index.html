@@ -4890,7 +4890,35 @@
           renderPOSProducts();
           renderInventory();
         }
+        const customerName = (tx.customerName || 'Unknown Customer').trim();
         sales = sales.filter(x => x.id !== txId);
+
+        if (isPay && customerName) {
+          const isCreditTx = (x) => x.paymentMethod === 'Credit (utang)' || x.paymentMethod === 'Store Credit';
+          const isPaymentEvent = (x) => x.type === 'credit_payment' || x.paymentMethod === 'Credit Payment';
+          const custSales = sales.filter(x => (x.customerName || 'Unknown Customer').trim() === customerName);
+          const remainingPaymentTotal = custSales
+            .filter(x => isPaymentEvent(x))
+            .reduce((s, x) => s + (Number(x.total) || 0), 0);
+          let availableCoverage = Number(remainingPaymentTotal.toFixed(2));
+
+          const paidViaEventTxs = custSales
+            .filter(x => isCreditTx(x) && x.isPaid && x.paidViaEvent)
+            .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+
+          paidViaEventTxs.forEach(ctx => {
+            const amt = Number(ctx.total) || 0;
+            if (availableCoverage + 0.009 >= amt) {
+              availableCoverage = Math.max(0, Number((availableCoverage - amt).toFixed(2)));
+            } else {
+              ctx.isPaid = false;
+              delete ctx.paidAt;
+              delete ctx.paidViaEvent;
+              sendCloudEvent('sale_upsert', { sale: ctx });
+            }
+          });
+        }
+
         saveSales();
         sendCloudEvent('sale_delete', { id: txId, isCredit: isCredit || isPay });
         renderSales();
