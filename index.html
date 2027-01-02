@@ -2883,51 +2883,29 @@
         return;
       }
       const prod = products.find(p => String(p.sku ?? '').toLowerCase() === code.toLowerCase());
-      const resultBox = document.getElementById('scannerResultBox');
-      const camWrap = document.getElementById('scannerCameraWrap');
-      resultBox.classList.remove('hidden');
-      pauseCameraScanner();
-      if (camWrap) camWrap.classList.add('hidden');
+      closeScannerModal();
+      const posSearchEl = document.getElementById('posSearch');
       if (prod) {
+        const remainingStock = getRemainingStockInPOS(prod);
         playScanBeep();
-        lastScannedProductId = prod.id;
-        const totalStock = prod.pricingType === 'load' ? getLoadTotalStock(prod) : prod.stock;
-        const outOfStock = totalStock <= 0;
-        const stockText = outOfStock ? 'Out of Stock' : (prod.pricingType === 'load' ? fmtPHP(totalStock) : `${fmtQty(totalStock)} ${escapeHTML(getUnitLabel(prod))}`);
-        resultBox.className = 'rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 space-y-3';
-        resultBox.innerHTML = `
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <p class="text-[10px] font-bold uppercase text-emerald-700 tracking-wider">Item Found · ${escapeHTML(prod.sku)}</p>
-              <h4 class="font-bold text-slate-900 text-sm leading-snug mt-0.5">${formatProductNameHTML(prod)}</h4>
-              <p class="text-xs font-extrabold text-indigo-600 mt-0.5">${formatPriceBadge(prod)}</p>
-            </div>
-            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${outOfStock ? 'bg-slate-200 text-slate-600' : 'bg-white text-emerald-700 border border-emerald-200'}">
-              ${stockText}
-            </span>
-          </div>
-          <div class="flex flex-col gap-2">
-            <button type="button" onclick="addScannedItemToCart()" ${outOfStock ? 'disabled' : ''}
-              class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition">
-              <i class="fa-solid fa-cart-plus"></i> Add to Current Order
-            </button>
-            <button type="button" onclick="rescanQR()"
-              class="w-full py-2.5 rounded-xl bg-white hover:bg-emerald-100/60 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center justify-center gap-2 transition">
-              <i class="fa-solid fa-camera"></i> Scan Again
-            </button>
-          </div>`;
+        if (remainingStock <= 0) {
+          if (posSearchEl) posSearchEl.value = code;
+          toggleClearBtn('posSearch');
+          renderPOSProducts();
+          showToast(`Insufficient stock for "${prod.name}".`, 'error');
+        } else {
+          if (posSearchEl && posSearchEl.value) {
+            posSearchEl.value = '';
+            toggleClearBtn('posSearch');
+            renderPOSProducts();
+          }
+          addToCart(prod.id);
+        }
       } else {
-        lastScannedProductId = null;
-        resultBox.className = 'rounded-xl border border-rose-200 bg-rose-50 p-3.5 space-y-2.5';
-        resultBox.innerHTML = `
-          <div class="flex items-center gap-2 text-rose-700">
-            <i class="fa-solid fa-circle-exclamation"></i>
-            <p class="text-xs font-bold">No product found for code: <span class="font-mono">${escapeHTML(code)}</span></p>
-          </div>
-          <button type="button" onclick="rescanQR()"
-            class="w-full py-2.5 rounded-xl bg-white hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold flex items-center justify-center gap-2 transition">
-            <i class="fa-solid fa-rotate-right"></i> Scan Again
-          </button>`;
+        if (posSearchEl) posSearchEl.value = code;
+        toggleClearBtn('posSearch');
+        renderPOSProducts();
+        showToast(`No product found for barcode: ${code}`, 'error');
       }
     }
 
@@ -5451,6 +5429,7 @@
               const prod = products.find(p => String(p.sku ?? '').toLowerCase() === code.toLowerCase());
               if (prod) {
                 const remainingStock = getRemainingStockInPOS(prod);
+                playScanBeep();
                 if (remainingStock <= 0) {
                   const posSearchEl = document.getElementById('posSearch');
                   if (posSearchEl) posSearchEl.value = code;
@@ -5458,7 +5437,12 @@
                   renderPOSProducts();
                   showToast(`Insufficient stock for "${prod.name}".`, 'error');
                 } else {
-                  playScanBeep();
+                  const posSearchEl = document.getElementById('posSearch');
+                  if (posSearchEl && posSearchEl.value) {
+                    posSearchEl.value = '';
+                    toggleClearBtn('posSearch');
+                    renderPOSProducts();
+                  }
                   addToCart(prod.id);
                   showToast(`Scanned: ${prod.name}`);
                 }
