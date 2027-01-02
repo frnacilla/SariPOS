@@ -2365,19 +2365,38 @@
     }
 
     let pendingConfirmAction = null;
+    let isConfirmRunning = false;
     function showConfirm(title, message, onConfirm) {
       document.getElementById('confirmTitle').textContent = title;
       document.getElementById('confirmMessage').textContent = message;
       pendingConfirmAction = onConfirm;
+      isConfirmRunning = false;
       const modal = document.getElementById('confirmModal');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      document.getElementById('confirmActionBtn').onclick = () => {
+      const btn = document.getElementById('confirmActionBtn');
+      btn.disabled = false;
+      btn.onclick = async () => {
+        if (isConfirmRunning) return;
+        const action = pendingConfirmAction;
+        pendingConfirmAction = null;
+        isConfirmRunning = true;
+        btn.disabled = true;
         closeConfirmModal();
-        if (pendingConfirmAction) pendingConfirmAction();
+        try {
+          if (typeof action === 'function') {
+            await action();
+          }
+        } catch (err) {
+          showToast((err && err.message) || 'Action failed.', 'error');
+        } finally {
+          isConfirmRunning = false;
+          btn.disabled = false;
+        }
       };
     }
     function closeConfirmModal() {
+      pendingConfirmAction = null;
       const modal = document.getElementById('confirmModal');
       modal.classList.add('hidden');
       modal.classList.remove('flex');
@@ -5162,13 +5181,34 @@
     }
 
     function confirmSyncChoice(direction) {
+      const urlEl = document.getElementById('settingWebhookUrl');
+      const tokenEl = document.getElementById('settingWebhookToken');
+      const url = (urlEl ? urlEl.value : settings.webhookUrl || '').trim();
+      const token = (tokenEl ? tokenEl.value : settings.webhookToken || '').trim();
+      if (!url) {
+        closeSyncChoiceModal();
+        return showToast('Please enter a valid Webhook / Apps Script URL.', 'error');
+      }
+      if (!token) {
+        closeSyncChoiceModal();
+        return showToast('Unauthorized: Sync Token is required.', 'error');
+      }
+      settings.webhookUrl = url;
+      settings.webhookToken = token;
+      saveSettings();
       closeSyncChoiceModal();
-      const url = document.getElementById('settingWebhookUrl').value.trim();
-      if (!url) return;
       if (direction === 'push') {
-        showConfirm('Push & Overwrite Database?', 'This will overwrite your Google Sheet tabs with this device\'s current data.', () => executeFullPush(url));
+        showConfirm(
+          'Push & Overwrite Database?',
+          'This will overwrite your Google Sheet tabs with this device\'s current data.',
+          () => executeFullPush(url)
+        );
       } else {
-        showConfirm('Pull & Overwrite Local Data?', 'This will overwrite this device\'s current data with the Google Sheet.', () => executeFullPull(url));
+        showConfirm(
+          'Pull & Overwrite Local Data?',
+          'This will overwrite this device\'s current data with the Google Sheet.',
+          () => executeFullPull(url)
+        );
       }
     }
 
@@ -5911,12 +5951,6 @@
           }
         } else if (!openNow && idx !== -1) {
           openModalStack.splice(idx, 1);
-          if (!isClosingViaBack && pushedModalHistoryCount > 0) {
-            pushedModalHistoryCount--;
-            isClosingViaBack = true;
-            try { history.back(); } catch (e) {}
-            setTimeout(() => { isClosingViaBack = false; }, 0);
-          }
         }
       });
     }
