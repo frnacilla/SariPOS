@@ -2174,6 +2174,14 @@
       cart = updated;
     }
 
+    let _deltaPullTimer = null;
+    function scheduleDeltaPull(url, postTime) {
+      clearTimeout(_deltaPullTimer);
+      _deltaPullTimer = setTimeout(() => {
+        pullDeltaFromCloudWebhook(url, true, postTime);
+      }, 800);
+    }
+
     async function sendCloudEvent(action, payload) {
       const url = (settings.webhookUrl || '').trim();
       if (!url) return;
@@ -2195,7 +2203,7 @@
           body: JSON.stringify(bodyObj)
         });
         if (settings.lastSync) {
-          pullDeltaFromCloudWebhook(url, true, postTime);
+          scheduleDeltaPull(url, postTime);
         }
       } catch (e) {
         pendingSyncQueue.push(bodyObj);
@@ -2411,8 +2419,7 @@
         cart.push({ id: prod.id, name: prod.name, sku: prod.sku, price: getEffectiveUnitPrice(prod), cost: getEffectiveUnitCost(prod), qty: 1, unit: getUnitLabel(prod), pricingType: prod.pricingType || 'unit', bundleQty: prod.bundleQty || 1, displayPrice: prod.price });
         showToast(`Added ${prod.name} to order!`);
       }
-      renderCart();
-      updatePOSCardBadge(productId);
+      renderCart(productId);
       triggerCartFeedback(productId);
     }
 
@@ -2678,7 +2685,7 @@
       return { subtotal, discount, total: subtotal - discount };
     }
 
-    function renderCart() {
+    function renderCart(onlyProductId = null) {
       saveCart();
       const list = document.getElementById('cartItemsList');
       const totalCount = cart.length;
@@ -2724,7 +2731,11 @@
       const fabTotal = document.getElementById('mobileCartFabTotal');
       if (fabCount) fabCount.textContent = totalCount;
       if (fabTotal) fabTotal.textContent = fmtPHP(total);
-      document.querySelectorAll('#posProductGrid [data-pos-product-id]').forEach(el => updatePOSCardBadge(el.dataset.posProductId));
+      if (onlyProductId) {
+        updatePOSCardBadge(onlyProductId);
+      } else {
+        document.querySelectorAll('#posProductGrid [data-pos-product-id]').forEach(el => updatePOSCardBadge(el.dataset.posProductId));
+      }
     }
 
     function openScannerModal(mode = 'pos') {
@@ -2734,7 +2745,8 @@
       modal.classList.add('flex');
       document.getElementById('scannerResultBox').classList.add('hidden');
       document.getElementById('scannerPlaceholder').classList.add('hidden');
-      document.getElementById('scannerCameraWrap').classList.remove('hidden');
+      const camWrap = document.getElementById('scannerCameraWrap');
+      if (camWrap) camWrap.classList.remove('hidden');
       lastScannedProductId = null;
       startCameraScanner();
     }
@@ -4634,18 +4646,19 @@
         const groupId = `sales-month-${grp.key}-${gIdx}`;
         const totalClass = grp.totalNet < 0 ? 'text-rose-600' : 'text-indigo-700';
         const totalStr = grp.totalNet < 0 ? `-${fmtPHP(Math.abs(grp.totalNet))}` : fmtPHP(grp.totalNet);
+        const startExpanded = gIdx < 2 || Boolean(logSearchQ) || salesDateFilter !== 'all';
         return `
           <div>
             <button type="button" onclick="toggleCollapse('${groupId}')"
               class="w-full px-4 py-2.5 bg-slate-100/90 hover:bg-slate-200/70 border-y border-slate-200/80 flex items-center justify-between gap-2 text-left transition sticky top-0 z-10">
               <div class="flex items-center gap-2 min-w-0">
-                <i id="icon-${groupId}" class="fa-solid fa-chevron-down text-[11px] text-slate-500 transition-transform"></i>
+                <i id="icon-${groupId}" class="fa-solid fa-chevron-down text-[11px] text-slate-500 transition-transform ${startExpanded ? '' : 'rotate-180'}"></i>
                 <span class="font-extrabold text-xs sm:text-sm text-slate-800 truncate">${escapeHTML(grp.label)}</span>
                 <span class="text-[10px] font-bold bg-white text-slate-600 px-2 py-0.5 rounded-full border border-slate-200 shrink-0">${grp.items.length}</span>
               </div>
               <span class="text-xs font-extrabold ${totalClass} shrink-0">${totalStr}</span>
             </button>
-            <div id="${groupId}" class="divide-y divide-slate-100">
+            <div id="${groupId}" class="${startExpanded ? '' : 'hidden '}divide-y divide-slate-100">
               ${(() => {
                 const dayGroups = [];
                 const dayGroupMap = {};
@@ -5423,6 +5436,7 @@
           if (scannerOpen) {
             handleScanResult(code);
           } else {
+            if (getTopmostOpenModal()) return;
             const onInventoryTab = !document.getElementById('tab-inventory').classList.contains('hidden');
             if (onInventoryTab) {
               playScanBeep();
