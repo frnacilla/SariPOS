@@ -5199,12 +5199,16 @@
           throw new Error('Invalid response from Apps Script (check deployment access)');
         }
         if (authData.status !== 'ok') {
-          throw new Error(authData.message || 'Unauthorized: invalid or missing sync token');
+          const msg = authData.message || 'Unauthorized: invalid or missing sync token';
+          throw new Error(/unauthorized/i.test(msg) ? msg : `Unauthorized: ${msg}`);
         }
       } catch (authErr) {
         lastSyncFailed = true;
         updateHeaderSyncStatus();
-        const msg = authErr && authErr.message ? authErr.message : 'Could not verify Sync Token before pushing.';
+        const rawMsg = (authErr && authErr.message) ? authErr.message : '';
+        const msg = /failed to fetch|networkerror/i.test(rawMsg)
+          ? 'Could not verify Sync Token before pushing (network/CORS error).'
+          : (rawMsg || 'Unauthorized: invalid sync token.');
         showToast(msg, 'error');
         return;
       }
@@ -5278,7 +5282,10 @@
         } catch (_) {
           throw new Error('Invalid response from Apps Script (check deployment access)');
         }
-        if (data.status !== 'ok') throw new Error(data.message || 'Pull failed');
+        if (data.status !== 'ok') {
+          const msg = data.message || 'Unauthorized: invalid or missing sync token';
+          throw new Error(/unauthorized/i.test(msg) ? msg : `Unauthorized: ${msg}`);
+        }
         if (Array.isArray(data.products)) {
           products = data.products.map(p => {
             const cats = getProductCategories(p);
@@ -5299,7 +5306,10 @@
       } catch (e) {
         lastSyncFailed = true;
         updateHeaderSyncStatus();
-        const msg = e && e.message ? e.message : 'Could not pull from Google Sheet.';
+        const rawMsg = (e && e.message) ? e.message : '';
+        const msg = /failed to fetch|networkerror/i.test(rawMsg)
+          ? 'Could not pull from Google Sheet (network/CORS error).'
+          : (rawMsg || 'Unauthorized: invalid sync token.');
         showToast(msg, 'error');
       }
     }
@@ -5325,7 +5335,10 @@
         } catch (_) {
           throw new Error('Invalid response from Apps Script (check deployment access)');
         }
-        if (data.status !== 'ok') throw new Error(data.message || 'Delta failed');
+        if (data.status !== 'ok') {
+          const msg = data.message || 'Unauthorized: invalid or missing sync token';
+          throw new Error(/unauthorized/i.test(msg) ? msg : `Unauthorized: ${msg}`);
+        }
         const allEvents = Array.isArray(data.events) ? data.events : [];
         const cutoffMs = postedAt ? new Date(postedAt).getTime() : 0;
         const events = allEvents.filter(ev => {
@@ -5368,7 +5381,10 @@
       } catch (e) {
         lastSyncFailed = true;
         updateHeaderSyncStatus();
-        const msg = e && e.message ? e.message : 'Could not fetch updates from Google Sheet.';
+        const rawMsg = (e && e.message) ? e.message : '';
+        const msg = /failed to fetch|networkerror/i.test(rawMsg)
+          ? 'Could not fetch updates from Google Sheet (network/CORS error).'
+          : (rawMsg || 'Unauthorized: invalid sync token.');
         const isUnauth = /unauthorized/i.test(msg);
         if (!silent || isUnauth) {
           showToast(msg, 'error');
