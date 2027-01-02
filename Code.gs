@@ -1,5 +1,5 @@
 // ============================================================================
-// SariPOS - Google Apps Script (Code.gs) - v9 (Updated)
+// SariPOS - Google Apps Script (Code.gs) - v13 (Updated)
 // Features:
 //   - Row-level sync (product_upsert, product_delete, sale_upsert, sale_delete)
 //   - Multi-category preservation in Inventory "Category" column
