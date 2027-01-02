@@ -10,7 +10,7 @@
   <title>SariPOS - Offline Point of Sale & Inventory</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%234f46e5'/%3E%3Cpath d='M30 48l6-16h56l6 16H30zm0 8h68v40a8 8 0 0 1-8 8H38a8 8 0 0 1-8-8V56zm18 14v18h32V70H48z' fill='%23ffffff'/%3E%3C/svg%3E" />
   <link id="pwaManifestLink" rel="manifest" />
-  <!-- Tailwind CSS (dynamic Play CDN cannot use static SRI; consider compiling locally for strict SRI) -->
+  <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com" referrerpolicy="no-referrer"></script>
   <!-- Font Awesome Icons -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
@@ -22,7 +22,7 @@
   <!-- HTML5 QR / Barcode Scanner -->
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"
     crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <!-- Local QR Code Generator (prevents leaking Webhook URL to external APIs) -->
+  <!-- Local QR Code Generator -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"
     integrity="sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA=="
     crossorigin="anonymous" referrerpolicy="no-referrer"></script>
@@ -497,7 +497,7 @@
             <div class="p-2 sm:p-3 border-b border-slate-200 bg-slate-50 shrink-0">
               <div class="relative">
                 <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-                <input id="salesLogSearch" type="text" oninput="toggleClearBtn('salesLogSearch'); renderSales()" placeholder="Search ref ID, customer, payment method, or item..."
+                <input id="salesLogSearch" type="text" oninput="toggleClearBtn('salesLogSearch'); debouncedRenderSales()" placeholder="Search ref ID, customer, payment method, or item..."
                   class="w-full pl-9 pr-8 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
                 <button type="button" id="clear-salesLogSearch" onclick="clearSearchInput('salesLogSearch', renderSales)" title="Clear search"
                   class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1">
@@ -512,7 +512,7 @@
             <div class="p-2 sm:p-3 border-b border-amber-200 bg-amber-50/40 shrink-0">
               <div class="relative">
                 <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-amber-400 text-xs"></i>
-                <input id="creditLedgerSearch" type="text" oninput="toggleClearBtn('creditLedgerSearch'); renderSales()" placeholder="Search customer name, ref ID, or credited item..."
+                <input id="creditLedgerSearch" type="text" oninput="toggleClearBtn('creditLedgerSearch'); debouncedRenderSales()" placeholder="Search customer name, ref ID, or credited item..."
                   class="w-full pl-9 pr-8 py-2 bg-white border border-amber-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-amber-500" />
                 <button type="button" id="clear-creditLedgerSearch" onclick="clearSearchInput('creditLedgerSearch', renderSales)" title="Clear search"
                   class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-amber-400 hover:text-amber-600 p-1">
@@ -1475,6 +1475,7 @@
     ];
 
     let products = [];
+    let productMap = new Map();
     let sales = [];
     let settings = { storeName: 'My Sari-Sari Store', vendorDevice: '', currency: 'PHP', deviceId: '', webhookUrl: '', webhookToken: '', lastSync: null, lastBackupAt: null, cameraPermissionGranted: false, scannerInputMode: 'camera', customCategories: [] };
     let cart = [];
@@ -1514,6 +1515,41 @@
     const PENDING_QUEUE_KEY = 'saripos_pending_sync_queue_v1';
     let pendingSyncQueue = [];
     let selectedProdCategories = ['General'];
+    // Performance: Pre-compute lowercase search string and O(1) ID lookup map on products
+    function computeProductSearchText(p) {
+      return `${p?.name ?? ''} ${p?.alias ?? ''} ${p?.sku ?? ''} ${formatProductCategories(p)}`.toLowerCase();
+    }
+    function buildSearchIndex() {
+      productMap.clear();
+      if (!Array.isArray(products)) return;
+      for (let i = 0; i < products.length; i++) {
+        const p = products[i];
+        p._searchText = computeProductSearchText(p);
+        if (p && p.id !== undefined) productMap.set(p.id, p);
+      }
+    }
+
+    // Performance: Pagination & Search Debounce state
+    const PAGE_SIZE = 48;
+    let posVisibleCount = PAGE_SIZE;
+    let invVisibleCount = PAGE_SIZE;
+    let _posDebounceTimer = null;
+    let _invDebounceTimer = null;
+    let _salesDebounceTimer = null;
+    function debouncedRenderPOS() {
+      clearTimeout(_posDebounceTimer);
+      posVisibleCount = PAGE_SIZE;
+      _posDebounceTimer = setTimeout(() => renderPOSProducts(), 150);
+    }
+    function debouncedRenderInventory() {
+      clearTimeout(_invDebounceTimer);
+      invVisibleCount = PAGE_SIZE;
+      _invDebounceTimer = setTimeout(() => renderInventory(), 150);
+    }
+    function debouncedRenderSales() {
+      clearTimeout(_salesDebounceTimer);
+      _salesDebounceTimer = setTimeout(() => renderSales(), 150);
+    }
 
     // Performance: Lightweight IndexedDB Wrapper (with automatic localStorage fallback/migration)
     const IDB_NAME = 'SariPOS_DB';
@@ -1586,33 +1622,6 @@
       return getProductCategories(p).join(', ');
     }
 
-    // Performance: Pre-compute lowercase search string on products
-    function computeProductSearchText(p) {
-      return `${p?.name ?? ''} ${p?.alias ?? ''} ${p?.sku ?? ''} ${formatProductCategories(p)}`.toLowerCase();
-    }
-    function buildSearchIndex() {
-      if (!Array.isArray(products)) return;
-      for (let i = 0; i < products.length; i++) {
-        products[i]._searchText = computeProductSearchText(products[i]);
-      }
-    }
-
-    // Performance: Pagination & Search Debounce state
-    const PAGE_SIZE = 48;
-    let posVisibleCount = PAGE_SIZE;
-    let invVisibleCount = PAGE_SIZE;
-    let _posDebounceTimer = null;
-    let _invDebounceTimer = null;
-    function debouncedRenderPOS() {
-      clearTimeout(_posDebounceTimer);
-      posVisibleCount = PAGE_SIZE;
-      _posDebounceTimer = setTimeout(() => renderPOSProducts(), 150);
-    }
-    function debouncedRenderInventory() {
-      clearTimeout(_invDebounceTimer);
-      invVisibleCount = PAGE_SIZE;
-      _invDebounceTimer = setTimeout(() => renderInventory(), 150);
-    }
     function loadMorePOSProducts() {
       posVisibleCount += PAGE_SIZE;
       renderPOSProducts(true);
@@ -1684,6 +1693,37 @@
       const s = String(val ?? '');
       const safe = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
       return `"${safe.replace(/"/g, '""')}"`;
+    }
+    function generateUniqueId(prefix = 'TX') {
+      const ts = Date.now().toString(36).toUpperCase();
+      const rand = Math.random().toString(36).slice(2, 5).toUpperCase();
+      return `${prefix}-${ts}-${rand}`;
+    }
+    async function copyTextToClipboard(text, successMsg = 'Copied!', errMsg = 'Could not copy to clipboard.') {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast(successMsg);
+          return true;
+        } catch (e) {}
+      }
+      const tmp = document.createElement('textarea');
+      tmp.value = text;
+      tmp.setAttribute('readonly', '');
+      tmp.style.position = 'fixed';
+      tmp.style.opacity = '0';
+      document.body.appendChild(tmp);
+      tmp.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg);
+        return true;
+      } catch (e) {
+        showToast(errMsg, 'error');
+        return false;
+      } finally {
+        tmp.remove();
+      }
     }
     function formatProductNameHTML(p) {
       const name = escapeHTML(p?.name ?? '');
@@ -1766,6 +1806,10 @@
     });
 
     async function init() {
+      let needsSaveProducts = false;
+      let needsSaveSales = false;
+      let needsSaveCart = false;
+      let needsSaveQueue = false;
       try {
         const [idbProducts, idbSales, idbSettings, idbCart, idbQueue] = await Promise.all([
           idbGet(STORAGE_KEYS.PRODUCTS),
@@ -1781,48 +1825,44 @@
         const savedCart = localStorage.getItem(STORAGE_KEYS.CART);
         const savedQueue = localStorage.getItem(PENDING_QUEUE_KEY);
 
-        products = Array.isArray(idbProducts) ? idbProducts
-          : (savedProducts ? JSON.parse(savedProducts) : JSON.parse(JSON.stringify(DEFAULT_PRODUCTS)));
-        sales = Array.isArray(idbSales) ? idbSales
-          : (savedSales ? JSON.parse(savedSales) : []);
+        if (Array.isArray(idbProducts)) {
+          products = idbProducts;
+        } else {
+          products = savedProducts ? JSON.parse(savedProducts) : JSON.parse(JSON.stringify(DEFAULT_PRODUCTS));
+          needsSaveProducts = true;
+        }
+        if (Array.isArray(idbSales)) {
+          sales = idbSales;
+        } else {
+          sales = savedSales ? JSON.parse(savedSales) : [];
+          needsSaveSales = true;
+        }
         if (idbSettings && typeof idbSettings === 'object') settings = { ...settings, ...idbSettings };
         else if (savedSettings) settings = { ...settings, ...JSON.parse(savedSettings) };
-        cart = Array.isArray(idbCart) ? idbCart
-          : (savedCart ? JSON.parse(savedCart) : []);
-        pendingSyncQueue = Array.isArray(idbQueue) ? idbQueue
-          : (savedQueue ? JSON.parse(savedQueue) : []);
+        if (Array.isArray(idbCart)) {
+          cart = idbCart;
+        } else {
+          cart = savedCart ? JSON.parse(savedCart) : [];
+          needsSaveCart = true;
+        }
+        if (Array.isArray(idbQueue)) {
+          pendingSyncQueue = idbQueue;
+        } else {
+          pendingSyncQueue = savedQueue ? JSON.parse(savedQueue) : [];
+          needsSaveQueue = true;
+        }
       } catch (e) {
         products = JSON.parse(JSON.stringify(DEFAULT_PRODUCTS));
         sales = [];
         cart = [];
         pendingSyncQueue = [];
+        needsSaveProducts = needsSaveSales = needsSaveCart = needsSaveQueue = true;
       }
       buildSearchIndex();
-      saveProducts();
-      saveSales();
-      saveCart();
-      savePendingQueue();
-      if (!settings.deviceId) {
-        settings.deviceId = 'DEV-' + Math.random().toString(36).slice(2, 10).toUpperCase() + '-' + Date.now().toString(36).toUpperCase();
-        saveSettings();
-      }
-      document.getElementById('headerStoreName').textContent = settings.storeName;
-      const storeNameInput = document.getElementById('settingStoreName');
-      if (storeNameInput) storeNameInput.value = settings.storeName;
-      const vendorInput = document.getElementById('settingVendorDevice');
-      if (vendorInput) vendorInput.value = settings.vendorDevice || '';
-      const currencySelect = document.getElementById('settingCurrency');
-      if (currencySelect) currencySelect.value = settings.currency || 'PHP';
-      applyCurrencySymbols();
-      document.getElementById('settingWebhookUrl').value = settings.webhookUrl || '';
-      const tokenInput = document.getElementById('settingWebhookToken');
-      if (tokenInput) tokenInput.value = settings.webhookToken || '';
-      updateLastSyncBadge();
-      updateCategoryDatalist();
-      initPWAManifest();
-      updateBackupReminderUI();
-      updatePWAInstallUI();
-      detectConnectedDevices();
+      if (needsSaveProducts) saveProducts();
+      if (needsSaveSales) saveSales();
+      if (needsSaveCart) saveCart();
+      if (needsSaveQueue) savePendingQueue();
       switchTab('pos');
       renderCart();
     }
@@ -2163,7 +2203,7 @@
       if (!Array.isArray(cart) || cart.length === 0) return;
       const updated = [];
       cart.forEach(item => {
-        const prod = products.find(p => p.id === item.id);
+        const prod = productMap.get(item.id);
         if (!prod) return;
         if (item.pricingType === 'load' || prod.pricingType === 'load') {
           const amount = Number(item.loadAmount) || 0;
@@ -2184,6 +2224,7 @@
         }
       });
       cart = updated;
+      saveCart();
     }
 
     let _deltaPullTimer = null;
@@ -2325,7 +2366,7 @@
     }
 
     function updatePOSCardBadge(productId) {
-      const p = products.find(x => x.id === productId);
+      const p = productMap.get(productId);
       const card = document.querySelector(`[data-pos-product-id="${productId}"]`);
       if (!p || !card) return;
       const totalStock = getRemainingStockInPOS(p);
@@ -2410,7 +2451,7 @@
     }
 
     function addToCart(productId) {
-      const prod = products.find(p => p.id === productId);
+      const prod = productMap.get(productId);
       if (!prod) return;
       if (prod.pricingType === 'load') {
         if (getLoadTotalStock(prod) <= 0) return;
@@ -2431,6 +2472,7 @@
         cart.push({ id: prod.id, name: prod.name, sku: prod.sku, price: getEffectiveUnitPrice(prod), cost: getEffectiveUnitCost(prod), qty: 1, unit: getUnitLabel(prod), pricingType: prod.pricingType || 'unit', bundleQty: prod.bundleQty || 1, displayPrice: prod.price });
         showToast(`Added ${prod.name} to order!`);
       }
+      saveCart();
       renderCart(productId);
       triggerCartFeedback(productId);
     }
@@ -2572,6 +2614,7 @@
       else cart.push({ id: prod.id, name: prod.name, sku: prod.sku, price: getEffectiveUnitPrice(prod), cost: getEffectiveUnitCost(prod), qty: actualQty, unit: getUnitLabel(prod), pricingType: prod.pricingType || 'unit', bundleQty: prod.bundleQty || 1, displayPrice: prod.price });
       const wasEdit = activeQtyCartEdit;
       closeQtyModal();
+      saveCart();
       renderCart();
       if (!wasEdit) triggerCartFeedback(prod.id);
       showToast(`${wasEdit ? 'Updated' : 'Added'} ${prod.name} (${fmtQty(targetQty)} ${getUnitLabel(prod)})!`);
@@ -2600,7 +2643,7 @@
       document.getElementById('loadModalAmount').value = editItem ? (editItem.loadAmount || 10) : 10;
       document.getElementById('loadModalNetworks').innerHTML = networks.map(net => {
         const safeNet = escapeJSAttr(net);
-        return `<button type="button" onclick="selectLoadNetwork('${safeNet}')" class="load-net-pill px-3 py-1.5 rounded-xl border text-xs font-bold transition ${net === selectedLoadNetwork ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-indigo-50'}">${escapeHTML(net)}</button>`;
+        return `<button type="button" data-network="${escapeHTML(net)}" onclick="selectLoadNetwork('${safeNet}')" class="load-net-pill px-3 py-1.5 rounded-xl border text-xs font-bold transition ${net === selectedLoadNetwork ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-indigo-50'}">${escapeHTML(net)}</button>`;
       }).join('');
       const submitBtn = document.querySelector('#loadModal button[onclick="confirmLoadModal()"]');
       if (submitBtn) submitBtn.textContent = editItem ? 'Save Changes' : 'Add to Order';
@@ -2622,7 +2665,7 @@
     function selectLoadNetwork(net) {
       selectedLoadNetwork = net;
       document.querySelectorAll('.load-net-pill').forEach(btn => {
-        const isActive = btn.textContent.trim() === net;
+        const isActive = btn.dataset.network === net;
         btn.className = `load-net-pill px-3 py-1.5 rounded-xl border text-xs font-bold transition ${isActive ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-indigo-50'}`;
       });
     }
@@ -2660,6 +2703,7 @@
         cart.push({ cartKey: highlightKey, id: prod.id, name: itemLabel, sku: prod.sku, price: amount + fee, cost: amount, qty: 1, unit: 'load', pricingType: 'load', loadNetwork: netLabel, loadPhone: phone, loadAmount: amount, loadFee: fee });
       }
       closeLoadModal();
+      saveCart();
       renderCart();
       if (!isEditing) triggerCartFeedback(highlightKey);
       showToast(isEditing ? `Updated ${itemLabel}!` : `Added ${itemLabel} to order!`);
@@ -2667,11 +2711,13 @@
 
     function removeCartItem(keyOrId) {
       cart = cart.filter(c => (c.cartKey || c.id) !== keyOrId);
+      saveCart();
       renderCart();
     }
 
     function clearCart() {
       cart = [];
+      saveCart();
       const disc = document.getElementById('cartDiscountInput');
       if (disc) disc.value = 0;
       const cartSearchEl = document.getElementById('cartSearch');
@@ -2698,7 +2744,6 @@
     }
 
     function renderCart(onlyProductId = null) {
-      saveCart();
       const list = document.getElementById('cartItemsList');
       const totalCount = cart.length;
       document.getElementById('cartItemCountBadge').textContent = totalCount;
@@ -3086,9 +3131,9 @@
       const tendered = selectedPaymentMethod === 'Cash' ? (parseFloat(document.getElementById('cashTenderedInput').value) || 0) : (isCredit ? 0 : total);
       if (selectedPaymentMethod === 'Cash' && tendered < total - 0.009) return showToast('Cash tendered is less than the total due.', 'error');
       const costTotal = cart.reduce((s, i) => s + (i.cost * i.qty), 0);
-      const sale = { id: 'TX-' + Date.now().toString().slice(-6), timestamp: new Date().toISOString(), items: JSON.parse(JSON.stringify(cart)), subtotal, discount, total, profit: (subtotal - discount) - costTotal, paymentMethod: selectedPaymentMethod, customerName: isCredit ? customerName : null, isPaid: !isCredit, tendered, change: isCredit ? 0 : Math.max(0, tendered - total) };
+      const sale = { id: generateUniqueId('TX'), timestamp: new Date().toISOString(), items: JSON.parse(JSON.stringify(cart)), subtotal, discount, total, profit: (subtotal - discount) - costTotal, paymentMethod: selectedPaymentMethod, customerName: isCredit ? customerName : null, isPaid: !isCredit, tendered, change: isCredit ? 0 : Math.max(0, tendered - total) };
       cart.forEach(item => {
-        const prod = products.find(p => p.id === item.id);
+        const prod = productMap.get(item.id);
         if (!prod) return;
         if (item.pricingType === 'load') prod.stock = Math.max(0, Number((Number(prod.stock) - (Number(item.loadAmount) || 0)).toFixed(2)));
         else prod.stock = Math.max(0, Number((prod.stock - item.qty).toFixed(3)));
@@ -3164,7 +3209,7 @@
 
       currentReceiptSale = {
         type: 'credit_statement',
-        id: 'STMT-' + Date.now().toString().slice(-6),
+        id: generateUniqueId('STMT'),
         timestamp: now.toISOString(),
         customerName: targetName,
         isSettled,
@@ -3592,17 +3637,7 @@
         lines.push(`- ${p.name} (${p.sku || 'NO-SKU'}) — Stock: ${curStr} (Alert ≤ ${thrStr})`);
       });
       lines.push('---------------------------');
-      const tmp = document.createElement('textarea');
-      tmp.value = lines.join('\n');
-      document.body.appendChild(tmp);
-      tmp.select();
-      try {
-        document.execCommand('copy');
-        showToast('Restock list copied!');
-      } catch (e) {
-        showToast('Could not copy restock list.', 'error');
-      }
-      tmp.remove();
+      copyTextToClipboard(lines.join('\n'), 'Restock list copied!', 'Could not copy restock list.');
     }
 
     function downloadRestockImage() {
@@ -3740,12 +3775,7 @@
         lines.push(`Total Payments Applied: -${fmtPHP(sale.totalPayments)}`);
         lines.push(`NET BALANCE DUE: ${fmtPHP(sale.total)}`);
         lines.push('Thank you for your patronage!');
-        const tmp = document.createElement('textarea');
-        tmp.value = lines.join('\n');
-        document.body.appendChild(tmp);
-        tmp.select();
-        try { document.execCommand('copy'); showToast('Credits receipt summary copied!'); } catch (e) { showToast('Could not copy receipt summary.', 'error'); }
-        tmp.remove();
+        copyTextToClipboard(lines.join('\n'), 'Credits receipt summary copied!', 'Could not copy receipt summary.');
         return;
       }
 
@@ -3781,13 +3811,7 @@
         lines.push(`Change: ${fmtPHP(sale.change)}`);
       }
       lines.push(isPayment ? 'Thank you for your payment!' : 'Thank you for your purchase!');
-      const text = lines.join('\n');
-      const tmp = document.createElement('textarea');
-      tmp.value = text;
-      document.body.appendChild(tmp);
-      tmp.select();
-      try { document.execCommand('copy'); showToast('Receipt summary copied!'); } catch (e) { showToast('Could not copy receipt summary.', 'error'); }
-      tmp.remove();
+      copyTextToClipboard(lines.join('\n'), 'Receipt summary copied!', 'Could not copy receipt summary.');
     }
 
     function closeReceiptModal() {
@@ -4127,6 +4151,7 @@
         products = products.filter(x => x.id !== productId);
         cart = cart.filter(c => c.id !== productId);
         saveProducts();
+        saveCart();
         sendCloudEvent('product_delete', { id: productId });
         renderInventory();
         renderPOS();
@@ -4774,7 +4799,7 @@
           }
         });
       }
-      const payEvent = { id: 'PAY-' + Date.now().toString().slice(-6), type: 'credit_payment', timestamp: nowIso, items: [], subtotal: amount, discount: 0, total: amount, profit: 0, paymentMethod: 'Credit Payment', customerName, isPaid: true, tendered: amount, change: 0 };
+      const payEvent = { id: generateUniqueId('PAY'), type: 'credit_payment', timestamp: nowIso, items: [], subtotal: amount, discount: 0, total: amount, profit: 0, paymentMethod: 'Credit Payment', customerName, isPaid: true, tendered: amount, change: 0 };
       sales.unshift(payEvent);
       saveSales();
       sendCloudEvent('sale_upsert', { sale: payEvent });
@@ -4812,7 +4837,7 @@
 
         if (payAmount > 0) {
           const payEvent = {
-            id: 'PAY-' + Date.now().toString().slice(-6),
+            id: generateUniqueId('PAY'),
             type: 'credit_payment',
             timestamp: nowIso,
             items: [],
@@ -4867,7 +4892,7 @@
       showConfirm('Delete Transaction?', `Remove "${tx.id}" (${fmtPHP(tx.total)})?`, () => {
         if (!isPay && Array.isArray(tx.items)) {
           tx.items.forEach(item => {
-            const prod = products.find(p => p.id === item.id);
+            const prod = productMap.get(item.id);
             if (!prod) return;
             if (item.pricingType === 'load') prod.stock = Number((Number(prod.stock) + (Number(item.loadAmount) || 0)).toFixed(2));
             else prod.stock = Number((prod.stock + (Number(item.qty) || 0)).toFixed(3));
@@ -5008,12 +5033,7 @@
     function copyTokenHash() {
       const raw = (document.getElementById('settingWebhookToken')?.value || '').trim();
       if (!raw) return;
-      const tmp = document.createElement('textarea');
-      tmp.value = raw;
-      document.body.appendChild(tmp);
-      tmp.select();
-      try { document.execCommand('copy'); showToast('Sync Token copied!'); } catch (e) {}
-      tmp.remove();
+      copyTextToClipboard(raw, 'Sync Token copied!', 'Could not copy Sync Token.');
     }
 
     function openWebhookQrModal() {
@@ -5043,9 +5063,7 @@
     function copyWebhookUrl() {
       const input = document.getElementById('settingWebhookUrl');
       if (!input || !input.value.trim()) return;
-      input.select();
-      input.setSelectionRange(0, 99999);
-      try { document.execCommand('copy'); showToast('Webhook URL copied!'); } catch (e) {}
+      copyTextToClipboard(input.value.trim(), 'Webhook URL copied!', 'Could not copy Webhook URL.');
     }
 
     function pushToCloudWebhook() {
@@ -5267,7 +5285,6 @@
         try {
           const data = JSON.parse(e.target.result);
           if (Array.isArray(data.products)) {
-            // Normalize legacy single-category products into multi-category format
             products = data.products.map(p => {
               const cats = getProductCategories(p);
               return { ...p, categories: cats, category: cats[0] };
@@ -5378,12 +5395,18 @@
             });
           }
           if (imported.length === 0) return showToast('No valid products found in CSV.', 'error');
-          products = imported;
-          saveProducts();
-          updateCategoryDatalist();
-          renderInventory();
-          renderPOS();
-          showToast(`Imported ${imported.length} product(s) from CSV (including E-Load)!`);
+          showConfirm(
+            'Replace Inventory?',
+            `Import ${imported.length} product(s) from CSV? This will replace your current ${products.length} product(s).`,
+            () => {
+              products = imported;
+              saveProducts();
+              updateCategoryDatalist();
+              renderInventory();
+              renderPOS();
+              showToast(`Imported ${imported.length} product(s) from CSV (including E-Load)!`);
+            }
+          );
         } catch (err) {
           showToast('Invalid CSV format.', 'error');
         } finally {
@@ -5522,7 +5545,6 @@
     }
 
     async function detectConnectedDevices() {
-      // 1. Check WebHID for already-permitted USB/Bluetooth barcode scanners
       if (navigator.hid && typeof navigator.hid.getDevices === 'function') {
         try {
           const hidDevices = await navigator.hid.getDevices();
@@ -5530,7 +5552,6 @@
         } catch (e) {}
       }
 
-      // 2. Check WebUSB for already-permitted thermal printers
       if (navigator.usb && typeof navigator.usb.getDevices === 'function') {
         try {
           const usbDevices = await navigator.usb.getDevices();
@@ -5541,7 +5562,6 @@
       updateDeviceBadges();
     }
 
-    // Listen for USB/HID connect & disconnect events
     if (navigator.hid) {
       navigator.hid.addEventListener('connect', () => { laserScannerReady = true; updateDeviceBadges(); });
       navigator.hid.addEventListener('disconnect', () => detectConnectedDevices());
@@ -5598,13 +5618,12 @@
         if (!maxLeft && !maxRight) return;
 
         let startX = 0, startY = 0, baseOffset = 0, currentOffset = 0;
-        let locked = null; // 'h' or 'v'
+        let locked = null;
         let ownsTouch = false;
 
         content.addEventListener('touchstart', (e) => {
           if (window.innerWidth >= 768) return;
           if (e.touches.length !== 1) return;
-          // Ignore touches that originated inside a nested child .swipe-row
           if (e.target.closest('.swipe-row') !== row) {
             ownsTouch = false;
             return;
@@ -5832,10 +5851,9 @@
           if ((settings.webhookUrl || '').trim() && settings.lastSync) {
             await pullDeltaFromCloudWebhook(settings.webhookUrl.trim());
           }
-          if (navigator.onLine) { window.location.reload(); return; }
           syncCartWithProducts();
           renderPOS(); renderInventory(); renderSales(); renderCart();
-          showToast('Refreshed (offline)!');
+          showToast(navigator.onLine ? 'Refreshed!' : 'Refreshed (offline)!');
           setTimeout(() => {
             if (ind && icon && txt) {
               ind.style.opacity = '0';
