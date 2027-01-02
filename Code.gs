@@ -1,5 +1,5 @@
 // ============================================================================
-// SariPOS - Google Apps Script (Code.gs) - v11
+// SariPOS - Google Apps Script (Code.gs) - v12
 // Features:
 //   - Row-level sync (product_upsert, product_delete, sale_upsert, sale_delete)
 //   - Full Push / Pull (full_sync & doGet?mode=full)
