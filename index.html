@@ -470,7 +470,7 @@
               class="w-full h-full px-2 sm:px-4 py-2 rounded-t-2xl text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-1.5 bg-slate-200/90 text-slate-600 hover:text-amber-700 border border-b-0 border-slate-300/70">
               <i class="fa-solid fa-book-open shrink-0"></i>
               <span class="truncate">Credit Log</span>
-              <span id="creditCustomerCount" class="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full shrink-0">0<span class="hidden sm:inline"> Unpaid</span></span>
+              <span id="creditCustomerCount" class="text-[10px] font-bold bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded-full shrink-0">0<span class="hidden sm:inline"> Unpaid</span></span>
             </button>
           </div>
 
@@ -1526,6 +1526,19 @@
     function getEffectiveUnitPrice(p) { return (p.pricingType === 'bundle' && p.bundleQty > 0) ? p.price / p.bundleQty : p.price; }
     function getEffectiveUnitCost(p) { return (p.pricingType === 'bundle' && p.bundleQty > 0) ? p.cost / p.bundleQty : p.cost; }
     function getLoadTotalStock(p) { return Number(p?.stock) || 0; }
+    function getRemainingStockInPOS(p) {
+      if (!p) return 0;
+      if (p.pricingType === 'load') {
+        const inCartLoad = cart
+          .filter(c => c.id === p.id && c.pricingType === 'load')
+          .reduce((sum, c) => sum + (Number(c.loadAmount) || 0), 0);
+        return Math.max(0, Number((getLoadTotalStock(p) - inCartLoad).toFixed(2)));
+      }
+      const inCartQty = cart
+        .filter(c => c.id === p.id)
+        .reduce((sum, c) => sum + (Number(c.qty) || 0), 0);
+      return Math.max(0, Number(((Number(p.stock) || 0) - inCartQty).toFixed(3)));
+    }
     function formatPaymentMethodLabel(method) {
       if (method === 'GCash/QR') return 'E-Pay (GCash/QR)';
       if (method === 'Credit (utang)' || method === 'Store Credit') return 'Credit';
@@ -2101,15 +2114,18 @@
         return;
       }
       grid.innerHTML = filtered.map(p => {
-        const totalStock = p.pricingType === 'load' ? getLoadTotalStock(p) : p.stock;
+        const totalStock = getRemainingStockInPOS(p);
         const outOfStock = totalStock <= 0;
         const lowStock = totalStock > 0 && totalStock <= p.threshold;
         const unit = getUnitLabel(p);
         const isSpecial = p.pricingType === 'weight' || p.pricingType === 'load' || (p.pricingType === 'bundle' && p.bundleQty > 1);
         const stockLabel = outOfStock ? 'OUT' : (p.pricingType === 'load' ? fmtPHP(totalStock) : `${fmtQty(totalStock)} ${escapeHTML(unit)}`);
+        const actionIcon = outOfStock
+          ? (p.pricingType === 'load' ? 'fa-wallet' : 'fa-boxes-stacked')
+          : (p.pricingType === 'load' ? 'fa-mobile-screen-button' : (isSpecial ? 'fa-scale-balanced' : 'fa-plus'));
         return `
-          <button onclick="addToCart('${p.id}')" ${outOfStock ? 'disabled' : ''}
-            class="text-left bg-white border ${lowStock ? 'border-rose-200' : 'border-slate-200'} rounded-2xl p-3 shadow-sm hover:border-indigo-400 hover:shadow-md active:scale-[0.97] transition flex flex-col justify-between gap-2 ${outOfStock ? 'opacity-50 cursor-not-allowed' : ''}">
+          <button onclick="${outOfStock ? `openStockModal('${p.id}')` : `addToCart('${p.id}')`}" ${outOfStock ? 'title="Tap to update stock"' : ''}
+            class="text-left bg-white border ${lowStock ? 'border-rose-200' : 'border-slate-200'} rounded-2xl p-3 shadow-sm hover:border-indigo-400 hover:shadow-md active:scale-[0.97] transition flex flex-col justify-between gap-2 ${outOfStock ? 'opacity-70 hover:opacity-100' : ''}">
             <div>
               <div class="flex items-start justify-between gap-1 mb-1">
                 <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">${escapeHTML(p.sku)}</span>
@@ -2121,8 +2137,8 @@
             </div>
             <div class="flex items-center justify-between pt-1 gap-1">
               <span class="font-extrabold text-indigo-600 ${isSpecial ? 'text-xs' : 'text-sm sm:text-base'} leading-tight">${formatPriceBadge(p)}</span>
-              <span class="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center text-xs shrink-0">
-                <i class="fa-solid ${p.pricingType === 'load' ? 'fa-mobile-screen-button' : (isSpecial ? 'fa-scale-balanced' : 'fa-plus')}"></i>
+              <span class="w-7 h-7 rounded-lg ${outOfStock ? 'bg-amber-50 text-amber-600' : 'bg-indigo-50 text-indigo-600'} flex items-center justify-center text-xs shrink-0">
+                <i class="fa-solid ${actionIcon}"></i>
               </span>
             </div>
           </button>`;
@@ -2424,6 +2440,7 @@
       const fabTotal = document.getElementById('mobileCartFabTotal');
       if (fabCount) fabCount.textContent = totalCount;
       if (fabTotal) fabTotal.textContent = fmtPHP(total);
+      if (typeof renderPOSProducts === 'function') renderPOSProducts();
     }
 
     function openScannerModal(mode = 'pos') {
@@ -4044,7 +4061,14 @@
       document.getElementById('salesRevenueStat').textContent = fmtPHP(totalRev);
       document.getElementById('salesProfitStat').textContent = fmtPHP(totalProfit);
       document.getElementById('salesCreditStat').textContent = fmtPHP(customers.reduce((s, c) => s + c.balance, 0));
-      document.getElementById('creditCustomerCount').innerHTML = `${customers.filter(c => c.balance > 0).length}<span class="hidden sm:inline"> Unpaid</span>`;
+      const unpaidCustomerCount = customers.filter(c => c.balance > 0).length;
+      const creditBadge = document.getElementById('creditCustomerCount');
+      if (creditBadge) {
+        creditBadge.innerHTML = `${unpaidCustomerCount}<span class="hidden sm:inline"> Unpaid</span>`;
+        creditBadge.className = `text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
+          unpaidCustomerCount > 0 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-500'
+        }`;
+      }
 
       const creditSearchQ = (document.getElementById('creditLedgerSearch')?.value || '').trim().toLowerCase();
       const visibleCustomers = creditSearchQ
@@ -4080,7 +4104,7 @@
                     <i class="fa-solid fa-check text-xs"></i><span>Paid</span>
                   </button>
                 </div>` : ''}
-              <div class="swipe-content p-3.5 sm:p-4 space-y-3 hover:bg-amber-50 transition" data-longpress-customer="${escapeHTML(c.name)}">
+              <div class="swipe-content p-3.5 sm:p-4 space-y-3 ${c.balance > 0 ? 'hover:bg-amber-50' : 'hover:bg-slate-50'} transition" data-longpress-customer="${escapeHTML(c.name)}">
                 <div class="flex items-center justify-between gap-2">
                   <button type="button" onclick="handleSwipeTap(this.closest('.swipe-content'), () => toggleCreditPerson('${safeName}', '${personCollapseId}'))" class="flex items-center gap-2.5 text-left min-w-0 flex-1">
                     <i id="icon-${personCollapseId}" class="fa-solid fa-chevron-down text-xs text-slate-400 transition-transform shrink-0 ${isExpanded ? 'rotate-180' : ''}"></i>
@@ -4112,7 +4136,7 @@
                     ` : ''}
                   </div>
                 </div>
-                <div id="${personCollapseId}" class="${isExpanded ? '' : 'hidden '}pl-2 sm:pl-4 border-l-2 border-amber-200">
+                <div id="${personCollapseId}" class="${isExpanded ? '' : 'hidden '}pl-2 sm:pl-4 border-l-2 ${c.balance > 0 ? 'border-amber-200' : 'border-slate-200'}">
                   <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
                     <!-- Unified Card List View (Mobile & Desktop) grouped by Day/Date -->
                     <div class="divide-y divide-slate-100">
