@@ -1099,6 +1099,10 @@
           <button type="button" id="qtyModeBundleBtn" onclick="setQtyModalMode('bundle')" class="py-1.5 rounded-lg text-xs font-bold transition">By Bundle</button>
           <button type="button" id="qtyModeUnitBtn" onclick="setQtyModalMode('unit')" class="py-1.5 rounded-lg text-xs font-bold transition">By Piece</button>
         </div>
+        <div id="qtyWeightToggleWrap" class="hidden grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl">
+          <button type="button" id="qtyModeWeightBtn" onclick="setQtyModalMode('weight')" class="py-1.5 rounded-lg text-xs font-bold transition">By Weight</button>
+          <button type="button" id="qtyModeAmountBtn" onclick="setQtyModalMode('amount')" class="py-1.5 rounded-lg text-xs font-bold transition">By Amount (<span class="currency-symbol">₱</span>)</button>
+        </div>
         <div class="space-y-1.5">
           <label id="qtyInputLabel" for="qtyModalInput" class="block text-xs font-bold text-slate-700">Enter quantity</label>
           <div class="relative">
@@ -2207,13 +2211,17 @@
       activeQtyCartEdit = isCartEdit;
       const unit = getUnitLabel(prod);
       const isBundle = prod.pricingType === 'bundle' && prod.bundleQty > 1;
-      qtyModalMode = isBundle ? 'bundle' : 'unit';
+      const isWeight = prod.pricingType === 'weight';
+      qtyModalMode = isBundle ? 'bundle' : (isWeight ? 'weight' : 'unit');
       document.getElementById('qtyModalName').textContent = prod.name;
       document.getElementById('qtyModalSubtitle').textContent = formatPriceBadge(prod);
       document.getElementById('qtyModalStock').textContent = `${fmtQty(prod.stock)} ${unit}`;
       document.getElementById('qtyBundleToggleWrap').classList.toggle('hidden', !isBundle);
+      document.getElementById('qtyWeightToggleWrap').classList.toggle('hidden', !isWeight);
       const existing = cart.find(c => c.id === prod.id);
-      const defaultVal = isCartEdit && existing ? (isBundle && qtyModalMode === 'bundle' ? Number((existing.qty / prod.bundleQty).toFixed(3)) : existing.qty) : (prod.pricingType === 'weight' ? 0.5 : 1);
+      const defaultVal = isCartEdit && existing
+        ? (isBundle && qtyModalMode === 'bundle' ? Number((existing.qty / prod.bundleQty).toFixed(3)) : existing.qty)
+        : (isWeight ? 0.5 : 1);
       document.getElementById('qtyModalInput').value = defaultVal;
       updateQtyModalUI();
       const modal = document.getElementById('qtyModal');
@@ -2235,7 +2243,16 @@
       const currentVal = parseFloat(input.value) || 0;
       const bQty = activeQtyProduct.bundleQty || 1;
       qtyModalMode = mode;
-      input.value = mode === 'bundle' ? Number((currentVal / bQty).toFixed(3)) || 1 : Number((currentVal * bQty).toFixed(3)) || bQty;
+      if (activeQtyProduct.pricingType === 'weight') {
+        const unitPrice = getEffectiveUnitPrice(activeQtyProduct) || 0;
+        if (mode === 'amount') {
+          input.value = Number((currentVal * unitPrice).toFixed(2)) || 20;
+        } else {
+          input.value = unitPrice > 0 ? Number((currentVal / unitPrice).toFixed(3)) : 0.5;
+        }
+      } else {
+        input.value = mode === 'bundle' ? Number((currentVal / bQty).toFixed(3)) || 1 : Number((currentVal * bQty).toFixed(3)) || bQty;
+      }
       updateQtyModalUI();
     }
 
@@ -2244,15 +2261,28 @@
       const prod = activeQtyProduct;
       const unit = getUnitLabel(prod);
       const isBundle = prod.pricingType === 'bundle' && prod.bundleQty > 1;
+      const isWeight = prod.pricingType === 'weight';
+      const symbol = getCurrencyConfig().symbol;
       if (isBundle) {
         document.getElementById('qtyModeBundleBtn').className = `py-1.5 rounded-lg text-xs font-bold transition ${qtyModalMode === 'bundle' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600'}`;
         document.getElementById('qtyModeUnitBtn').className = `py-1.5 rounded-lg text-xs font-bold transition ${qtyModalMode === 'unit' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600'}`;
       }
-      const suffix = (isBundle && qtyModalMode === 'bundle') ? `bundle (${fmtQty(prod.bundleQty)} ${unit})` : unit;
-      document.getElementById('qtyModalUnitSuffix').textContent = (isBundle && qtyModalMode === 'bundle') ? 'bdl' : unit;
-      document.getElementById('qtyInputLabel').textContent = `Enter quantity in ${suffix}`;
-      const presets = prod.pricingType === 'weight' ? [0.25, 0.35, 0.5, 0.75, 1, 1.5, 2] : (isBundle && qtyModalMode === 'bundle') ? [1, 2, 3, 4, 5] : [1, 2, 3, 5, 6, 10, 12];
-      document.getElementById('qtyModalPresets').innerHTML = presets.map(v => `<button type="button" onclick="document.getElementById('qtyModalInput').value=${v}; updateQtyModalPreview();" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 text-xs font-bold text-slate-700 transition">${v} ${(isBundle && qtyModalMode === 'bundle') ? 'bdl' : escapeHTML(unit)}</button>`).join('');
+      if (isWeight) {
+        document.getElementById('qtyModeWeightBtn').className = `py-1.5 rounded-lg text-xs font-bold transition ${qtyModalMode === 'weight' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600'}`;
+        document.getElementById('qtyModeAmountBtn').className = `py-1.5 rounded-lg text-xs font-bold transition ${qtyModalMode === 'amount' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600'}`;
+      }
+      if (isWeight && qtyModalMode === 'amount') {
+        document.getElementById('qtyModalUnitSuffix').textContent = symbol;
+        document.getElementById('qtyInputLabel').textContent = `Enter amount in ${symbol}`;
+        const presets = [10, 20, 30, 50, 100];
+        document.getElementById('qtyModalPresets').innerHTML = presets.map(v => `<button type="button" onclick="document.getElementById('qtyModalInput').value=${v}; updateQtyModalPreview();" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 text-xs font-bold text-slate-700 transition">${escapeHTML(symbol)}${v}</button>`).join('');
+      } else {
+        const suffix = (isBundle && qtyModalMode === 'bundle') ? `bundle (${fmtQty(prod.bundleQty)} ${unit})` : unit;
+        document.getElementById('qtyModalUnitSuffix').textContent = (isBundle && qtyModalMode === 'bundle') ? 'bdl' : unit;
+        document.getElementById('qtyInputLabel').textContent = `Enter quantity in ${suffix}`;
+        const presets = isWeight ? [0.25, 0.35, 0.5, 0.75, 1, 1.5, 2] : (isBundle && qtyModalMode === 'bundle') ? [1, 2, 3, 4, 5] : [1, 2, 3, 5, 6, 10, 12];
+        document.getElementById('qtyModalPresets').innerHTML = presets.map(v => `<button type="button" onclick="document.getElementById('qtyModalInput').value=${v}; updateQtyModalPreview();" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 text-xs font-bold text-slate-700 transition">${v} ${(isBundle && qtyModalMode === 'bundle') ? 'bdl' : escapeHTML(unit)}</button>`).join('');
+      }
       updateQtyModalPreview();
     }
 
@@ -2260,6 +2290,12 @@
       if (!activeQtyProduct) return;
       const prod = activeQtyProduct;
       const raw = parseFloat(document.getElementById('qtyModalInput').value) || 0;
+      if (prod.pricingType === 'weight' && qtyModalMode === 'amount') {
+        const unitPrice = getEffectiveUnitPrice(prod) || 0;
+        const calcWeight = unitPrice > 0 ? Number((raw / unitPrice).toFixed(3)) : 0;
+        document.getElementById('qtyModalTotalPreview').textContent = `${fmtQty(calcWeight)} ${getUnitLabel(prod)} (${fmtPHP(raw)})`;
+        return;
+      }
       const isBundle = prod.pricingType === 'bundle' && prod.bundleQty > 1;
       const actualQty = (isBundle && qtyModalMode === 'bundle') ? raw * prod.bundleQty : raw;
       document.getElementById('qtyModalTotalPreview').textContent = fmtPHP(actualQty * getEffectiveUnitPrice(prod));
@@ -2271,7 +2307,14 @@
       const raw = parseFloat(document.getElementById('qtyModalInput').value) || 0;
       if (raw <= 0) return showToast('Please enter a valid quantity greater than 0.', 'error');
       const isBundle = prod.pricingType === 'bundle' && prod.bundleQty > 1;
-      const actualQty = Number(((isBundle && qtyModalMode === 'bundle') ? raw * prod.bundleQty : raw).toFixed(3));
+      let actualQty;
+      if (prod.pricingType === 'weight' && qtyModalMode === 'amount') {
+        const unitPrice = getEffectiveUnitPrice(prod) || 0;
+        actualQty = unitPrice > 0 ? Number((raw / unitPrice).toFixed(3)) : 0;
+        if (actualQty <= 0) return showToast('Calculated weight must be greater than 0.', 'error');
+      } else {
+        actualQty = Number(((isBundle && qtyModalMode === 'bundle') ? raw * prod.bundleQty : raw).toFixed(3));
+      }
       const existing = cart.find(c => c.id === prod.id);
       const targetQty = activeQtyCartEdit ? actualQty : Number(((existing ? existing.qty : 0) + actualQty).toFixed(3));
       if (targetQty > prod.stock) return showToast(`Only ${fmtQty(prod.stock)} ${getUnitLabel(prod)} left in stock.`, 'error');
