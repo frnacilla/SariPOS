@@ -1,6 +1,7 @@
 // ============================================================================
-// SariPOS - Google Apps Script (Code.gs) - v13 (Updated)
+// SariPOS - Google Apps Script (Code.gs) - v14 (Updated with LockService)
 // Features:
+//   - Concurrency protection via LockService.getScriptLock() in doPost()
 //   - Row-level sync (product_upsert, product_delete, sale_upsert, sale_delete)
 //   - Multi-category preservation in Inventory "Category" column
 //   - Preserves "Paid Via Event" in CreditsHistory (Col K)
@@ -8,6 +9,7 @@
 //   - SyncLog with "Vendor / Device" and "Device ID" columns
 //   - Delta Sync (doGet?since=...&deviceId=...) that skips self-originated events
 //   - Spreadsheet formula injection sanitization (sanitizeCell)
+//   - Compatible with CORS POST (Content-Type: text/plain;charset=utf-8)
 // ============================================================================
 
 const INV_HEADERS = [
@@ -182,7 +184,11 @@ function unauthorized() {
 // HTTP POST: Receive row-level events or full_sync overwrite from SariPOS
 // ============================================================================
 function doPost(e) {
+  const lock = LockService.getScriptLock();
   try {
+    // Acquire script lock to prevent race conditions when multiple devices sync simultaneously
+    lock.waitLock(10000);
+
     const data = JSON.parse(e.postData.contents);
     if (!isAuthorized(data.token)) return unauthorized();
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -298,6 +304,11 @@ function doPost(e) {
     return ContentService
       .createTextOutput(JSON.stringify({ status: 'error', message: err.message }))
       .setMimeType(ContentService.MimeType.JSON);
+  } finally {
+    // Always release the lock so subsequent requests don't time out
+    if (lock.hasLock()) {
+      lock.releaseLock();
+    }
   }
 }
 

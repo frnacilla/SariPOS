@@ -4199,22 +4199,6 @@
     function openStockModal(productId) {
       const p = productMap.get(productId);
       if (!p) return;
-      showConfirm('Delete Product?', `Remove "${p.name}" from your inventory?`, () => {
-        products = products.filter(x => x.id !== productId);
-        cart = cart.filter(c => c.id !== productId);
-        saveProducts();
-        saveCart();
-        sendCloudEvent('product_delete', { id: productId });
-        renderInventory();
-        renderPOS();
-        renderCart();
-        showToast('Product deleted.');
-      });
-    }
-
-    function openStockModal(productId) {
-      const p = products.find(x => x.id === productId);
-      if (!p) return;
       const isLoad = p.pricingType === 'load';
       activeStockProductId = productId;
       document.getElementById('stockModalName').textContent = p.name;
