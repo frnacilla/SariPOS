@@ -1,5 +1,5 @@
 // ============================================================================
-// SariPOS - Google Apps Script (Code.gs) - v8
+// SariPOS - Google Apps Script (Code.gs) - v9
 // Features:
 //   - Row-level sync (product_upsert, product_delete, sale_upsert, sale_delete)
 //   - Full Push / Pull (full_sync & doGet?mode=full)
@@ -10,17 +10,17 @@
 
 const INV_HEADERS = [
   'ID', 'SKU', 'Name', 'Category', 'Cost', 'Price', 'Stock / Balance',
-'Low-Stock Threshold', 'Pricing Type', 'Unit', 'Bundle Qty', 'Networks', 'Fee Tiers (JSON)', 'Alias'
+  'Low-Stock Threshold', 'Pricing Type', 'Unit', 'Bundle Qty', 'Networks', 'Fee Tiers (JSON)', 'Alias'
 ];
 
 const TX_HEADERS = [
   'Ref ID', 'Timestamp', 'Payment Method', 'Subtotal', 'Discount',
-'Total', 'Profit', 'Tendered', 'Change', 'Items', 'Items (JSON)'
+  'Total', 'Profit', 'Tendered', 'Change', 'Items', 'Items (JSON)'
 ];
 
 const CR_HEADERS = [
   'Customer Name', 'Ref ID', 'Timestamp', 'Type', 'Status',
-'Paid At', 'Amount', 'Profit', 'Items', 'Items (JSON)'
+  'Paid At', 'Amount', 'Profit', 'Items', 'Items (JSON)'
 ];
 
 const SYNCLOG_HEADERS = [
@@ -58,12 +58,12 @@ function logSyncEvent(ss, vendorDevice, deviceId, table, action, recordId, paylo
   const logSheet = getOrCreateSheet(ss, 'SyncLog', SYNCLOG_HEADERS);
   logSheet.appendRow([
     new Date().toISOString(),
-                     sanitizeCell(vendorDevice || 'Unknown Device'),
-                     sanitizeCell(deviceId || ''),
-                     sanitizeCell(table),
-                     sanitizeCell(action),
-                     sanitizeCell(recordId || ''),
-                     payloadObj ? JSON.stringify(payloadObj) : ''
+    sanitizeCell(vendorDevice || 'Unknown Device'),
+    sanitizeCell(deviceId || ''),
+    sanitizeCell(table),
+    sanitizeCell(action),
+    sanitizeCell(recordId || ''),
+    payloadObj ? JSON.stringify(payloadObj) : ''
   ]);
 }
 
@@ -154,22 +154,22 @@ function deleteRowById(sheet, idColIndex, targetId) {
 // JSON response helper
 function ok(payload) {
   return ContentService
-  .createTextOutput(JSON.stringify({ status: 'ok', ...payload }))
-  .setMimeType(ContentService.MimeType.JSON);
+    .createTextOutput(JSON.stringify({ status: 'ok', ...payload }))
+    .setMimeType(ContentService.MimeType.JSON);
 }
 
-// Helper: Verify optional/configured shared secret token from Script Properties
+// Helper: Verify shared secret token from Script Properties
 function isAuthorized(providedToken) {
   const expected = PropertiesService.getScriptProperties().getProperty('API_SECRET') || '';
-  // If API_SECRET is not set yet, allow requests so existing setups don't break.
-  if (!expected) return true;
+  // Reject all requests if API_SECRET is not set yet or doesn't match
+  if (!expected) return false;
   return String(providedToken || '').trim() === String(expected).trim();
 }
 
 function unauthorized() {
   return ContentService
-  .createTextOutput(JSON.stringify({ status: 'error', message: 'Unauthorized: invalid or missing sync token' }))
-  .setMimeType(ContentService.MimeType.JSON);
+    .createTextOutput(JSON.stringify({ status: 'error', message: 'Unauthorized: invalid or missing sync token' }))
+    .setMimeType(ContentService.MimeType.JSON);
 }
 
 // ============================================================================
@@ -254,9 +254,9 @@ function doPost(e) {
     } else if (Array.isArray(data.sales)) {
       data.sales.forEach(s => {
         const isCredit = s.paymentMethod === 'Credit (utang)' || s.paymentMethod === 'Store Credit';
-      const isPay = s.type === 'credit_payment' || s.paymentMethod === 'Credit Payment';
-      if (isCredit || isPay) crHist.push(s);
-      else txLog.push(s);
+        const isPay = s.type === 'credit_payment' || s.paymentMethod === 'Credit Payment';
+        if (isCredit || isPay) crHist.push(s);
+        else txLog.push(s);
       });
     }
 
@@ -290,8 +290,8 @@ function doPost(e) {
   } catch (err) {
     console.error('doPost error:', err);
     return ContentService
-    .createTextOutput(JSON.stringify({ status: 'error', message: err.message }))
-    .setMimeType(ContentService.MimeType.JSON);
+      .createTextOutput(JSON.stringify({ status: 'error', message: err.message }))
+      .setMimeType(ContentService.MimeType.JSON);
   }
 }
 
@@ -315,18 +315,18 @@ function doGet(e) {
         return {
           id: r[0],
           sku: String(r[1] ?? ''),
-                                            name: r[2],
-                                            category: r[3],
-                                            cost: Number(r[4]) || 0,
-                                            price: Number(r[5]) || 0,
-                                            stock: Number(r[6]) || 0,
-                                            threshold: Number(r[7]) || 0,
-                                            pricingType: r[8] || 'unit',
-                                            unit: r[9] || 'pcs',
-                                            bundleQty: Number(r[10]) || 1,
-                                            loadNetworks: r[11] ? String(r[11]).split(' + ') : [],
-                                            loadTiers,
-                                            alias: String(r[13] ?? '').trim()
+          name: r[2],
+          category: r[3],
+          cost: Number(r[4]) || 0,
+          price: Number(r[5]) || 0,
+          stock: Number(r[6]) || 0,
+          threshold: Number(r[7]) || 0,
+          pricingType: r[8] || 'unit',
+          unit: r[9] || 'pcs',
+          bundleQty: Number(r[10]) || 1,
+          loadNetworks: r[11] ? String(r[11]).split(' + ') : [],
+          loadTiers,
+          alias: String(r[13] ?? '').trim()
         };
       });
 
@@ -339,35 +339,35 @@ function doGet(e) {
           timestamp: r[1],
           paymentMethod: r[2],
           subtotal: Number(r[3]) || 0,
-                                                 discount: Number(r[4]) || 0,
-                                                 total: Number(r[5]) || 0,
-                                                 profit: Number(r[6]) || 0,
-                                                 tendered: Number(r[7]) || 0,
-                                                 change: Number(r[8]) || 0,
-                                                 items,
-                                                 isPaid: true
+          discount: Number(r[4]) || 0,
+          total: Number(r[5]) || 0,
+          profit: Number(r[6]) || 0,
+          tendered: Number(r[7]) || 0,
+          change: Number(r[8]) || 0,
+          items,
+          isPaid: true
         };
       });
 
       const crRows = getOrCreateSheet(ss, 'CreditsHistory', CR_HEADERS).getDataRange().getValues();
       const creditsHistory = crRows.slice(1).map(r => {
         const isPay = r[3] === 'Payment';
-      let items = [];
-      if (!isPay) {
-        try { items = r[9] ? JSON.parse(r[9]) : []; } catch (err) { items = []; }
-      }
-      return {
-        customerName: r[0],
-        id: r[1],
-        timestamp: r[2],
-        type: isPay ? 'credit_payment' : undefined,
-        paymentMethod: isPay ? 'Credit Payment' : 'Credit (utang)',
-                                                 isPaid: isPay ? true : r[4] === 'Paid',
-                                                 paidAt: r[5] || '',
-                                                 total: Math.abs(Number(r[6]) || 0),
-                                                 profit: Number(r[7]) || 0,
-                                                 items
-      };
+        let items = [];
+        if (!isPay) {
+          try { items = r[9] ? JSON.parse(r[9]) : []; } catch (err) { items = []; }
+        }
+        return {
+          customerName: r[0],
+          id: r[1],
+          timestamp: r[2],
+          type: isPay ? 'credit_payment' : undefined,
+          paymentMethod: isPay ? 'Credit Payment' : 'Credit (utang)',
+          isPaid: isPay ? true : r[4] === 'Paid',
+          paidAt: r[5] || '',
+          total: Math.abs(Number(r[6]) || 0),
+          profit: Number(r[7]) || 0,
+          items
+        };
       });
 
       let customCategories = [];
@@ -404,7 +404,7 @@ function doGet(e) {
   } catch (err) {
     console.error('doGet error:', err);
     return ContentService
-    .createTextOutput(JSON.stringify({ status: 'error', message: err.message }))
-    .setMimeType(ContentService.MimeType.JSON);
+      .createTextOutput(JSON.stringify({ status: 'error', message: err.message }))
+      .setMimeType(ContentService.MimeType.JSON);
   }
 }
