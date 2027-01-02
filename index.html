@@ -1,27 +1,29 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>SariPOS - Offline Point of Sale & Inventory</title>
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
+<!-- Tailwind CSS (dynamic Play CDN cannot use static SRI; consider compiling locally for strict SRI) -->
+  <script src="https://cdn.tailwindcss.com" referrerpolicy="no-referrer"></script>
   <!-- Font Awesome Icons -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
+    integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer" />
   <!-- Google Fonts: Inter -->
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"
+    crossorigin="anonymous" referrerpolicy="no-referrer" />
   <!-- HTML5 QR / Barcode Scanner -->
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <!-- Local QR Code Generator (prevents leaking Webhook URL to external APIs) -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"
+    integrity="sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA=="
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: { sans: ['Inter', 'sans-serif'] }
+    if (typeof tailwind !== 'undefined') {
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: { sans: ['Inter', 'sans-serif'] }
+          }
         }
-      }
-    };
+      };
+    }
   </script>
   <style>
     body { font-family: 'Inter', sans-serif; }
@@ -584,8 +586,18 @@
           </div>
           <div class="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
             <label for="settingWebhookToken" class="text-[11px] font-bold text-slate-600 shrink-0"><i class="fa-solid fa-key text-indigo-500 mr-1"></i>Sync Token <span class="font-normal text-slate-400">(optional)</span></label>
-            <input id="settingWebhookToken" type="password" oninput="settings.webhookToken = this.value.trim(); saveSettings();" placeholder="Must match API_SECRET in Apps Script Properties"
-              class="flex-1 min-w-0 px-3 py-1.5 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <div class="relative flex-1 min-w-0">
+              <input id="settingWebhookToken" type="password" oninput="settings.webhookToken = this.value.trim(); saveSettings(); updateTokenQrIconVisibility();" placeholder="Must match API_SECRET in Apps Script Properties"
+                class="w-full pl-3 pr-10 py-1.5 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <button type="button" id="tokenQrIconBtn" onclick="openTokenQrModal()" title="Show Hashed Sync Token QR Code"
+                class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg text-indigo-600 hover:bg-indigo-50 flex items-center justify-center transition">
+                <i class="fa-solid fa-qrcode text-xs"></i>
+              </button>
+            </div>
+            <button type="button" onclick="openScannerModal('webhookToken')" title="Scan QR Code for Sync Token"
+              class="bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-700 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shrink-0">
+              <i class="fa-solid fa-qrcode"></i> Scan QR
+            </button>
           </div>
         </div>
 
@@ -1207,23 +1219,32 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL: MONTH / YEAR PICKER ==================== -->
-  <div id="monthPickerModal" onclick="if(event.target === this) closeMonthPickerModal()" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[60] hidden items-center justify-center p-4">
-    <div class="bg-white rounded-2xl w-full max-w-xs shadow-2xl overflow-hidden">
-      <div class="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
-        <button type="button" onclick="changeMonthPickerYear(-1)" title="Previous Year"
-          class="w-8 h-8 rounded-xl bg-white border border-slate-200 hover:bg-indigo-50 hover:text-indigo-600 text-slate-600 flex items-center justify-center transition">
-          <i class="fa-solid fa-chevron-left text-xs"></i>
-        </button>
-        <span id="monthPickerYearLabel" class="font-extrabold text-slate-900 text-base">2027</span>
-        <button type="button" onclick="changeMonthPickerYear(1)" title="Next Year"
-          class="w-8 h-8 rounded-xl bg-white border border-slate-200 hover:bg-indigo-50 hover:text-indigo-600 text-slate-600 flex items-center justify-center transition">
-          <i class="fa-solid fa-chevron-right text-xs"></i>
+  <!-- ==================== MODAL: SHARE HASHED TOKEN QR CODE ==================== -->
+  <div id="tokenQrModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[60] hidden items-center justify-center overflow-y-auto p-3 sm:p-4">
+    <div class="bg-white rounded-2xl w-full max-w-xs max-h-[90dvh] overflow-y-auto p-5 shadow-2xl text-center space-y-4">
+      <div class="flex items-start justify-between gap-2 text-left">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center text-base shrink-0">
+            <i class="fa-solid fa-key"></i>
+          </div>
+          <div>
+            <h3 class="font-bold text-slate-900 text-sm">Sync Token QR (SHA-256)</h3>
+            <p class="text-[11px] text-slate-500">Hashed locally before generating QR</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeTokenQrModal()" class="text-slate-400 hover:text-slate-600 p-1">
+          <i class="fa-solid fa-xmark text-lg"></i>
         </button>
       </div>
-      <div id="monthPickerGrid" class="p-4 grid grid-cols-3 gap-2"></div>
-      <div class="px-4 py-3 border-t border-slate-100 bg-slate-50 flex justify-end">
-        <button type="button" onclick="closeMonthPickerModal()" class="px-4 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold transition">Close</button>
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex items-center justify-center">
+        <div id="tokenQrCanvas" class="w-52 h-52 flex items-center justify-center bg-white p-2 rounded-lg border border-slate-100"></div>
+      </div>
+      <p id="tokenQrHashText" class="text-[10px] font-mono text-slate-500 break-all bg-slate-50 px-2.5 py-2 rounded-lg border border-slate-100"></p>
+      <div class="flex gap-2">
+        <button type="button" onclick="copyTokenHash()" class="flex-1 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+          <i class="fa-solid fa-copy"></i> Copy Hash
+        </button>
+        <button type="button" onclick="closeTokenQrModal()" class="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">Close</button>
       </div>
     </div>
   </div>
@@ -2224,6 +2245,17 @@
         saveSettings();
         closeScannerModal();
         showToast('Apps Script URL scanned and saved!');
+        return;
+      }
+      if (scannerMode === 'webhookToken') {
+        playScanBeep();
+        const tokInput = document.getElementById('settingWebhookToken');
+        if (tokInput) tokInput.value = code;
+        settings.webhookToken = code;
+        saveSettings();
+        updateTokenQrIconVisibility();
+        closeScannerModal();
+        showToast('Sync Token scanned and saved!');
         return;
       }
       if (scannerMode === 'invSearch') {
@@ -3255,6 +3287,7 @@
       badge.textContent = settings.lastSync ? `Synced: ${new Date(settings.lastSync).toLocaleString()}` : 'Never synced';
       updateHeaderSyncStatus();
       updateWebhookQrIconVisibility();
+      updateTokenQrIconVisibility();
     }
 
     function getWebhookDbLabel(url) {
@@ -3292,6 +3325,57 @@
       if (!btn || !input) return;
       const url = input.value.trim();
       btn.classList.toggle('hidden', !(url && settings.lastSync && url === (settings.webhookUrl || '').trim()));
+    }
+
+    function updateTokenQrIconVisibility() {
+      const btn = document.getElementById('tokenQrIconBtn');
+      const input = document.getElementById('settingWebhookToken');
+      if (!btn || !input) return;
+      btn.classList.toggle('hidden', !input.value.trim());
+    }
+
+    async function sha256Hex(text) {
+      if (window.crypto && crypto.subtle) {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+      return text;
+    }
+
+    async function openTokenQrModal() {
+      const raw = (document.getElementById('settingWebhookToken')?.value || '').trim();
+      if (!raw) return;
+      const hashed = await sha256Hex(raw);
+      const container = document.getElementById('tokenQrCanvas');
+      if (container) {
+        container.innerHTML = '';
+        if (typeof QRCode !== 'undefined') {
+          new QRCode(container, { text: hashed, width: 192, height: 192, correctLevel: QRCode.CorrectLevel.M });
+        } else {
+          container.innerHTML = '<p class="text-[11px] text-slate-500 text-center">QR library unavailable offline.</p>';
+        }
+      }
+      document.getElementById('tokenQrHashText').textContent = hashed;
+      const modal = document.getElementById('tokenQrModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeTokenQrModal() {
+      const modal = document.getElementById('tokenQrModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function copyTokenHash() {
+      const text = document.getElementById('tokenQrHashText')?.textContent || '';
+      if (!text) return;
+      const tmp = document.createElement('textarea');
+      tmp.value = text;
+      document.body.appendChild(tmp);
+      tmp.select();
+      try { document.execCommand('copy'); showToast('Token hash copied!'); } catch (e) {}
+      tmp.remove();
     }
 
     function openWebhookQrModal() {
@@ -3693,6 +3777,7 @@
       { id: 'confirmModal', close: () => closeConfirmModal() },
       { id: 'categoryModal', close: () => closeCategoryModal() },
       { id: 'monthPickerModal', close: () => closeMonthPickerModal() },
+      { id: 'tokenQrModal', close: () => closeTokenQrModal() },
       { id: 'webhookQrModal', close: () => closeWebhookQrModal() },
       { id: 'syncChoiceModal', close: () => closeSyncChoiceModal() },
       { id: 'editCustomerModal', close: () => closeEditCustomerModal() },
