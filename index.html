@@ -20,8 +20,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"
     crossorigin="anonymous" referrerpolicy="no-referrer" />
   <!-- HTML5 QR / Barcode Scanner -->
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"
-    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" 
+    integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" 
+    crossorigin="anonymous"></script>
   <!-- Local QR Code Generator -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"
     integrity="sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA=="
@@ -2249,12 +2250,16 @@
         ...payload
       };
       try {
-        await fetch(url, {
+        const res = await fetch(url, {
           method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify(bodyObj)
         });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const resData = await res.json().catch(() => null);
+        if (resData && resData.status && resData.status !== 'ok') {
+          throw new Error(resData.message || 'Sync event rejected');
+        }
         if (settings.lastSync) {
           scheduleDeltaPull(url, postTime);
         }
@@ -2272,12 +2277,16 @@
       let flushed = 0;
       for (const evt of pendingSyncQueue) {
         try {
-          await fetch(url, {
+          const res = await fetch(url, {
             method: 'POST',
-            mode: 'no-cors',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify(evt)
           });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const resData = await res.json().catch(() => null);
+          if (resData && resData.status && resData.status !== 'ok') {
+            throw new Error(resData.message || 'Queued event rejected');
+          }
           flushed++;
         } catch (e) {
           remaining.push(evt);
@@ -2367,8 +2376,9 @@
 
     function updatePOSCardBadge(productId) {
       const p = productMap.get(productId);
-      const card = document.querySelector(`[data-pos-product-id="${productId}"]`);
+      const card = document.querySelector(`[data-pos-product-id="${escapeJSAttr(productId)}"]`);
       if (!p || !card) return;
+      const safeId = escapeJSAttr(p.id);
       const totalStock = getRemainingStockInPOS(p);
       const outOfStock = totalStock <= 0;
       const lowStock = totalStock > 0 && totalStock <= p.threshold;
@@ -2379,7 +2389,7 @@
         ? (p.pricingType === 'load' ? 'fa-wallet' : 'fa-boxes-stacked')
         : (p.pricingType === 'load' ? 'fa-mobile-screen-button' : (isSpecial ? 'fa-scale-balanced' : 'fa-plus'));
 
-      card.setAttribute('onclick', outOfStock ? `openStockModal('${p.id}')` : `addToCart('${p.id}')`);
+      card.setAttribute('onclick', outOfStock ? `openStockModal('${safeId}')` : `addToCart('${safeId}')`);
       if (outOfStock) card.setAttribute('title', 'Tap to update stock');
       else card.removeAttribute('title');
       card.className = `text-left bg-white border ${lowStock ? 'border-rose-200' : 'border-slate-200'} rounded-2xl p-3 shadow-sm hover:border-indigo-400 hover:shadow-md active:scale-[0.97] transition flex flex-col justify-between gap-2 ${outOfStock ? 'opacity-70 hover:opacity-100' : ''}`;
@@ -2413,6 +2423,7 @@
       const visible = filtered.slice(0, posVisibleCount);
       const remaining = filtered.length - visible.length;
       grid.innerHTML = visible.map(p => {
+        const safeId = escapeJSAttr(p.id);
         const totalStock = getRemainingStockInPOS(p);
         const outOfStock = totalStock <= 0;
         const lowStock = totalStock > 0 && totalStock <= p.threshold;
@@ -2423,7 +2434,7 @@
           ? (p.pricingType === 'load' ? 'fa-wallet' : 'fa-boxes-stacked')
           : (p.pricingType === 'load' ? 'fa-mobile-screen-button' : (isSpecial ? 'fa-scale-balanced' : 'fa-plus'));
         return `
-          <button data-pos-product-id="${escapeHTML(p.id)}" onclick="${outOfStock ? `openStockModal('${p.id}')` : `addToCart('${p.id}')`}" ${outOfStock ? 'title="Tap to update stock"' : ''}
+          <button data-pos-product-id="${escapeHTML(p.id)}" onclick="${outOfStock ? `openStockModal('${safeId}')` : `addToCart('${safeId}')`}" ${outOfStock ? 'title="Tap to update stock"' : ''}
             class="text-left bg-white border ${lowStock ? 'border-rose-200' : 'border-slate-200'} rounded-2xl p-2.5 sm:p-3 shadow-sm hover:border-indigo-400 hover:shadow-md active:scale-[0.97] transition flex flex-col justify-between gap-1.5 sm:gap-2 ${outOfStock ? 'opacity-70 hover:opacity-100' : ''}">
             <div>
               <div class="flex items-start justify-between gap-1 mb-1">
@@ -2763,6 +2774,9 @@
       } else {
         list.innerHTML = visibleCart.map(item => {
           const rmKey = item.cartKey || item.id;
+          const safeId = escapeJSAttr(item.id);
+          const safeKey = escapeJSAttr(rmKey);
+          const safeCartKey = escapeJSAttr(item.cartKey || '');
           const isLoad = item.pricingType === 'load';
           return `
           <div data-cart-key="${escapeHTML(rmKey)}" class="bg-slate-50 border border-slate-200 rounded-xl p-3 md:p-2.5 flex items-center justify-between gap-2.5 md:gap-2 transition-colors">
@@ -2772,9 +2786,9 @@
             </div>
             <div class="flex items-center gap-1.5 md:gap-1 shrink-0">
               ${isLoad
-                ? `<button onclick="openLoadModal(products.find(p => p.id === '${item.id}'), '${item.cartKey}')" title="Edit E-Load item" class="px-3 md:px-2.5 h-9 md:h-8 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-bold flex items-center gap-1.5 transition"><i class="fa-solid fa-pen-to-square"></i> Edit</button>`
-                : `<button onclick="openQtyModal(products.find(p => p.id === '${item.id}'), true)" title="Edit quantity / weight" class="px-3 md:px-2.5 h-9 md:h-8 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-bold flex items-center gap-1.5 transition"><i class="fa-solid fa-pen-to-square"></i> Edit</button>`}
-              <button onclick="removeCartItem('${rmKey}')" title="Remove item" class="w-9 h-9 md:w-8 md:h-8 rounded-lg bg-white border border-slate-200 text-rose-500 hover:bg-rose-50 flex items-center justify-center text-sm md:text-xs transition"><i class="fa-solid fa-trash"></i></button>
+                ? `<button onclick="openLoadModal(productMap.get('${safeId}'), '${safeCartKey}')" title="Edit E-Load item" class="px-3 md:px-2.5 h-9 md:h-8 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-bold flex items-center gap-1.5 transition"><i class="fa-solid fa-pen-to-square"></i> Edit</button>`
+                : `<button onclick="openQtyModal(productMap.get('${safeId}'), true)" title="Edit quantity / weight" class="px-3 md:px-2.5 h-9 md:h-8 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-bold flex items-center gap-1.5 transition"><i class="fa-solid fa-pen-to-square"></i> Edit</button>`}
+              <button onclick="removeCartItem('${safeKey}')" title="Remove item" class="w-9 h-9 md:w-8 md:h-8 rounded-lg bg-white border border-slate-200 text-rose-500 hover:bg-rose-50 flex items-center justify-center text-sm md:text-xs transition"><i class="fa-solid fa-trash"></i></button>
             </div>
           </div>`;
         }).join('');
@@ -3861,6 +3875,7 @@
       const visible = filtered.slice(0, invVisibleCount);
       const remaining = filtered.length - visible.length;
       tbody.innerHTML = visible.map(p => {
+        const safeId = escapeJSAttr(p.id);
         const unit = getUnitLabel(p);
         const isLoad = p.pricingType === 'load';
         const stockVal = isLoad ? getLoadTotalStock(p) : p.stock;
@@ -3880,9 +3895,9 @@
             <td class="px-4 py-3 text-center"><span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${isLow ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'}">${isLoad ? fmtPHP(stockVal) : `${fmtQty(stockVal)} ${escapeHTML(unit)}`}</span></td>
             <td class="px-4 py-3 text-right">
               <div class="inline-flex items-center gap-1">
-                <button onclick="openStockModal('${p.id}')" title="${isLoad ? 'Update Wallet Balance' : 'Update Stock'}" class="w-8 h-8 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-600 inline-flex items-center justify-center"><i class="fa-solid ${isLoad ? 'fa-wallet' : 'fa-boxes-stacked'} text-xs"></i></button>
-                <button onclick="openProductModal('${p.id}')" class="w-8 h-8 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-600 inline-flex items-center justify-center"><i class="fa-solid fa-pen text-xs"></i></button>
-                <button onclick="deleteProduct('${p.id}')" class="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 inline-flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>
+                <button onclick="openStockModal('${safeId}')" title="${isLoad ? 'Update Wallet Balance' : 'Update Stock'}" class="w-8 h-8 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-600 inline-flex items-center justify-center"><i class="fa-solid ${isLoad ? 'fa-wallet' : 'fa-boxes-stacked'} text-xs"></i></button>
+                <button onclick="openProductModal('${safeId}')" class="w-8 h-8 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-600 inline-flex items-center justify-center"><i class="fa-solid fa-pen text-xs"></i></button>
+                <button onclick="deleteProduct('${safeId}')" class="w-8 h-8 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 inline-flex items-center justify-center"><i class="fa-solid fa-trash text-xs"></i></button>
               </div>
             </td>
           </tr>`;
@@ -3900,7 +3915,7 @@
         const isLoad = p.pricingType === 'load';
         const stockVal = isLoad ? getLoadTotalStock(p) : p.stock;
         const isLow = stockVal <= p.threshold;
-        const safeId = escapeHTML(p.id);
+        const safeId = escapeJSAttr(p.id);
         return `
           <div class="swipe-row" data-swipe-group="inv" data-swipe-max-left="128">
             <div class="swipe-actions swipe-actions-right">
@@ -4547,17 +4562,18 @@
                                 const timeStr = isNaN(ed.getTime()) ? '' : ed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                                 if (entry.kind === 'payment') {
                                   const p = entry.data;
+                                  const safePayId = escapeJSAttr(p.id);
                                   const pIdx = sales.findIndex(x => x.id === p.id);
                                   return `
                                     <div class="swipe-row" data-swipe-group="credit-tx" data-swipe-max-left="72">
                                       <div class="swipe-actions swipe-actions-right md:hidden">
-                                        <button type="button" onclick="closeAllSwipeRows(); deleteTransaction('${p.id}')" title="Delete payment"
+                                        <button type="button" onclick="closeAllSwipeRows(); deleteTransaction('${safePayId}')" title="Delete payment"
                                           class="w-[72px] bg-rose-600 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1">
                                           <i class="fa-solid fa-trash text-xs"></i><span>Delete</span>
                                         </button>
                                       </div>
                                       <div class="swipe-content p-3 bg-emerald-50 hover:bg-emerald-100 transition cursor-pointer flex items-center justify-between gap-3"
-                                        onclick="handleSwipeTap(this, () => { const rec = sales.find(x => x.id === '${p.id}') || sales[${pIdx}]; if (rec) showReceipt(rec); })">
+                                        onclick="handleSwipeTap(this, () => { const rec = sales.find(x => x.id === '${safePayId}') || sales[${pIdx}]; if (rec) showReceipt(rec); })">
                                         <div class="flex items-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap min-w-0 flex-1">
                                           <span class="font-mono font-bold text-xs leading-none inline-flex items-center text-emerald-800 sm:w-24 shrink-0 truncate">${escapeHTML(p.id)}</span>
                                           <span class="text-xs font-normal leading-none inline-flex items-center text-emerald-700/80 sm:w-16 shrink-0">${timeStr}</span>
@@ -4566,7 +4582,7 @@
                                         <div class="flex items-center justify-end gap-2 sm:gap-3 shrink-0">
                                           <span class="font-extrabold text-xs leading-none inline-flex items-center justify-end text-emerald-600 text-right sm:w-24">+${fmtPHP(p.total)}</span>
                                           <div class="hidden md:flex items-center justify-end gap-1.5 w-[92px] shrink-0">
-                                            <button type="button" onclick="event.stopPropagation(); deleteTransaction('${p.id}')" title="Delete payment"
+                                            <button type="button" onclick="event.stopPropagation(); deleteTransaction('${safePayId}')" title="Delete payment"
                                               class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 inline-flex items-center justify-center shrink-0">
                                               <i class="fa-solid fa-trash text-[11px]"></i>
                                             </button>
@@ -4576,17 +4592,18 @@
                                     </div>`;
                                 }
                                 const tx = entry.data;
+                                const safeTxId = escapeJSAttr(tx.id);
                                 const txIdx = sales.indexOf(tx);
                                 return `
                                   <div class="swipe-row" data-swipe-group="credit-tx" data-swipe-max-left="${!tx.isPaid ? '144' : '72'}">
                                     <div class="swipe-actions swipe-actions-right md:hidden">
                                       ${!tx.isPaid ? `
-                                        <button type="button" onclick="closeAllSwipeRows(); paySingleCreditTransaction('${tx.id}')" title="Mark Transaction Paid"
+                                        <button type="button" onclick="closeAllSwipeRows(); paySingleCreditTransaction('${safeTxId}')" title="Mark Transaction Paid"
                                           class="w-[72px] bg-emerald-600 active:bg-emerald-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1">
                                           <i class="fa-solid fa-check text-xs"></i><span>Pay</span>
                                         </button>
                                       ` : ''}
-                                      <button type="button" onclick="closeAllSwipeRows(); deleteTransaction('${tx.id}')" title="Delete credit entry"
+                                      <button type="button" onclick="closeAllSwipeRows(); deleteTransaction('${safeTxId}')" title="Delete credit entry"
                                         class="w-[72px] bg-rose-600 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1">
                                         <i class="fa-solid fa-trash text-xs"></i><span>Delete</span>
                                       </button>
@@ -4602,12 +4619,12 @@
                                         <span class="font-extrabold text-xs leading-none inline-flex items-center justify-end text-rose-600 text-right sm:w-24">-${fmtPHP(tx.total)}</span>
                                         <div class="hidden md:flex items-center justify-end gap-1.5 w-[92px] shrink-0">
                                           ${!tx.isPaid ? `
-                                            <button type="button" onclick="event.stopPropagation(); paySingleCreditTransaction('${tx.id}')" title="Mark Transaction Paid"
+                                            <button type="button" onclick="event.stopPropagation(); paySingleCreditTransaction('${safeTxId}')" title="Mark Transaction Paid"
                                               class="px-2.5 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 inline-flex items-center justify-center gap-1 text-[11px] font-bold shrink-0">
                                               <i class="fa-solid fa-check text-[10px]"></i> Pay
                                             </button>
                                           ` : ''}
-                                          <button type="button" onclick="event.stopPropagation(); deleteTransaction('${tx.id}')" title="Delete credit entry"
+                                          <button type="button" onclick="event.stopPropagation(); deleteTransaction('${safeTxId}')" title="Delete credit entry"
                                             class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 inline-flex items-center justify-center shrink-0">
                                             <i class="fa-solid fa-trash text-[11px]"></i>
                                           </button>
@@ -4709,6 +4726,7 @@
                     </div>
                     <div class="divide-y divide-slate-100">
                       ${dg.entries.map(s => {
+                        const safeSaleId = escapeJSAttr(s.id);
                         const idx = sales.indexOf(s);
                         const sd = new Date(s.timestamp);
                         const timeStr = isNaN(sd.getTime()) ? '' : sd.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -4721,7 +4739,7 @@
                         return `
                         <div class="swipe-row" data-swipe-group="sales" data-swipe-max-left="72">
                           <div class="swipe-actions swipe-actions-right md:hidden">
-                            <button type="button" onclick="closeAllSwipeRows(); deleteTransaction('${s.id}')" title="Delete Transaction"
+                            <button type="button" onclick="closeAllSwipeRows(); deleteTransaction('${safeSaleId}')" title="Delete Transaction"
                               class="w-[72px] bg-rose-600 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1">
                               <i class="fa-solid fa-trash text-xs"></i><span>Delete</span>
                             </button>
@@ -4736,7 +4754,7 @@
                             </div>
                             <div class="flex items-center justify-end gap-2 sm:gap-3 shrink-0">
                               <span class="font-extrabold text-xs leading-none inline-flex items-center justify-end ${amountClass} text-right sm:w-24">${amountText}</span>
-                              <button type="button" onclick="event.stopPropagation(); deleteTransaction('${s.id}')" title="Delete Transaction"
+                              <button type="button" onclick="event.stopPropagation(); deleteTransaction('${safeSaleId}')" title="Delete Transaction"
                                 class="hidden md:inline-flex w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 items-center justify-center shrink-0">
                                 <i class="fa-solid fa-trash text-[11px]"></i>
                               </button>
@@ -5143,7 +5161,12 @@
         }
       };
       try {
-        await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const resData = await res.json().catch(() => null);
+        if (resData && resData.status && resData.status !== 'ok') {
+          throw new Error(resData.message || 'Push rejected by server');
+        }
         pendingSyncQueue = [];
         savePendingQueue();
         lastSyncFailed = false;
@@ -5154,7 +5177,7 @@
       } catch (e) {
         lastSyncFailed = true;
         updateHeaderSyncStatus();
-        showToast('Network error while pushing.', 'error');
+        showToast(e.message || 'Network error while pushing.', 'error');
       }
     }
 
