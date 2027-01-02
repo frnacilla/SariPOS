@@ -20,9 +20,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"
     crossorigin="anonymous" referrerpolicy="no-referrer" />
   <!-- HTML5 QR / Barcode Scanner -->
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" 
-    integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" 
-    crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"
+    crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <!-- Local QR Code Generator -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"
     integrity="sha512-CNgIRecGo7nphbeZ04Sc13ka07paqdeTu0WR1IM4kNcpmBAUSHSQX0FslNhTDadL4O5SAGapGt4FodqL8My0mA=="
@@ -679,7 +678,7 @@
           </p>
           <div class="flex flex-col sm:flex-row gap-2">
             <div class="relative flex-1 min-w-0">
-              <input id="settingWebhookUrl" type="url" oninput="updateWebhookQrIconVisibility()" placeholder="https://script.google.com/macros/s/.../exec"
+              <input id="settingWebhookUrl" type="url" oninput="settings.webhookUrl = this.value.trim(); saveSettings(); updateWebhookQrIconVisibility();" placeholder="https://script.google.com/macros/s/.../exec"
                 class="w-full pl-3.5 pr-10 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
               <button type="button" id="webhookQrIconBtn" onclick="openWebhookQrModal()" title="Show Webhook QR Code"
                 class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-indigo-600 hover:bg-indigo-50 flex items-center justify-center transition">
@@ -1864,6 +1863,27 @@
       if (needsSaveSales) saveSales();
       if (needsSaveCart) saveCart();
       if (needsSaveQueue) savePendingQueue();
+      if (!settings.deviceId) {
+        settings.deviceId = 'DEV-' + Math.random().toString(36).slice(2, 10).toUpperCase() + '-' + Date.now().toString(36).toUpperCase();
+        saveSettings();
+      }
+      document.getElementById('headerStoreName').textContent = settings.storeName;
+      const storeNameInput = document.getElementById('settingStoreName');
+      if (storeNameInput) storeNameInput.value = settings.storeName;
+      const vendorInput = document.getElementById('settingVendorDevice');
+      if (vendorInput) vendorInput.value = settings.vendorDevice || '';
+      const currencySelect = document.getElementById('settingCurrency');
+      if (currencySelect) currencySelect.value = settings.currency || 'PHP';
+      applyCurrencySymbols();
+      document.getElementById('settingWebhookUrl').value = settings.webhookUrl || '';
+      const tokenInput = document.getElementById('settingWebhookToken');
+      if (tokenInput) tokenInput.value = settings.webhookToken || '';
+      updateLastSyncBadge();
+      updateCategoryDatalist();
+      initPWAManifest();
+      updateBackupReminderUI();
+      updatePWAInstallUI();
+      detectConnectedDevices();
       switchTab('pos');
       renderCart();
     }
@@ -4027,7 +4047,7 @@
       document.getElementById('loadNetworksList').innerHTML = '';
       document.getElementById('loadTiersList').innerHTML = '';
       if (productId) {
-        const p = products.find(x => x.id === productId);
+        const p = productMap.get(productId);
         if (!p) return;
         document.getElementById('productModalTitle').textContent = 'Edit Product';
         document.getElementById('prodId').value = p.id;
@@ -4145,7 +4165,7 @@
         }
         showToast('Product updated!');
       } else {
-        const newProd = { id: 'p_' + Date.now(), ...data };
+        const newProd = { id: generateUniqueId('p'), ...data };
         products.push(newProd);
         sendCloudEvent('product_upsert', { product: newProd });
         showToast('Product added!');
@@ -4160,7 +4180,23 @@
     }
 
     function deleteProduct(productId) {
-      const p = products.find(x => x.id === productId);
+      const p = productMap.get(productId);
+      if (!p) return;
+      showConfirm('Delete Product?', `Remove "${p.name}" from your inventory?`, () => {
+        products = products.filter(x => x.id !== productId);
+        cart = cart.filter(c => c.id !== productId);
+        saveProducts();
+        saveCart();
+        sendCloudEvent('product_delete', { id: productId });
+        renderInventory();
+        renderPOS();
+        renderCart();
+        showToast('Product deleted.');
+      });
+    }
+
+    function openStockModal(productId) {
+      const p = productMap.get(productId);
       if (!p) return;
       showConfirm('Delete Product?', `Remove "${p.name}" from your inventory?`, () => {
         products = products.filter(x => x.id !== productId);
@@ -4225,7 +4261,7 @@
     }
 
     function updateStockModalPreview() {
-      const p = products.find(x => x.id === activeStockProductId);
+      const p = productMap.get(activeStockProductId);
       if (!p) return;
       const isLoad = p.pricingType === 'load';
       const val = parseFloat(document.getElementById('stockModalInput').value) || 0;
@@ -4237,7 +4273,7 @@
     }
 
     function confirmStockUpdate() {
-      const p = products.find(x => x.id === activeStockProductId);
+      const p = productMap.get(activeStockProductId);
       if (!p) return;
       const isLoad = p.pricingType === 'load';
       const val = parseFloat(document.getElementById('stockModalInput').value) || 0;
@@ -5770,6 +5806,7 @@
 
     const openModalStack = [];
     let isClosingViaBack = false;
+    let pushedModalHistoryCount = 0;
 
     function isModalEntryOpen(entry) {
       const el = document.getElementById(entry.id);
@@ -5793,10 +5830,19 @@
         if (openNow && idx === -1) {
           openModalStack.push(entry.id);
           if (!isClosingViaBack) {
-            try { history.pushState({ sariposModal: entry.id }, ''); } catch (e) {}
+            try {
+              history.pushState({ sariposModal: entry.id }, '');
+              pushedModalHistoryCount++;
+            } catch (e) {}
           }
         } else if (!openNow && idx !== -1) {
           openModalStack.splice(idx, 1);
+          if (!isClosingViaBack && pushedModalHistoryCount > 0) {
+            pushedModalHistoryCount--;
+            isClosingViaBack = true;
+            try { history.back(); } catch (e) {}
+            setTimeout(() => { isClosingViaBack = false; }, 0);
+          }
         }
       });
     }
@@ -5810,8 +5856,10 @@
     });
 
     window.addEventListener('popstate', () => {
+      if (isClosingViaBack) return;
       const top = getTopmostOpenModal();
       if (top) {
+        if (pushedModalHistoryCount > 0) pushedModalHistoryCount--;
         isClosingViaBack = true;
         top.close();
         setTimeout(() => { isClosingViaBack = false; }, 0);
