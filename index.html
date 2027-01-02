@@ -215,8 +215,9 @@
         <button onclick="switchTab('pos')" id="nav-pos" class="nav-btn px-4 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-2">
           <i class="fa-solid fa-cash-register"></i> Store
         </button>
-        <button onclick="switchTab('inventory')" id="nav-inventory" class="nav-btn px-4 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-2">
+        <button onclick="switchTab('inventory')" id="nav-inventory" class="nav-btn px-4 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-2 relative">
           <i class="fa-solid fa-boxes-stacked"></i> Inventory
+          <span id="navInvDot" class="hidden absolute top-1 right-1 w-2 h-2 rounded-full bg-rose-500"></span>
         </button>
         <button onclick="switchTab('sales')" id="nav-sales" class="nav-btn px-4 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-2">
           <i class="fa-solid fa-receipt"></i> Sales History
@@ -366,9 +367,10 @@
             </label>
             <div class="flex items-center gap-1.5 shrink-0">
               <button type="button" onclick="openRestockModal()" title="View Restock List"
-                class="bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/70 w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shrink-0">
+                class="relative bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/70 w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shrink-0">
                 <i class="fa-solid fa-clipboard-list"></i>
                 <span class="hidden sm:inline">Restock List</span>
+                <span id="restockCountBadge" class="hidden absolute -top-1.5 -right-1.5 sm:static sm:top-auto sm:right-auto min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-extrabold leading-none flex items-center justify-center shadow-sm">0</span>
               </button>
               <button type="button" onclick="openCategoryModal()" title="Manage Categories"
                 class="bg-slate-100 hover:bg-slate-200 text-slate-700 w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shrink-0">
@@ -705,8 +707,9 @@
     <button onclick="switchTab('pos')" id="mnav-pos" class="mnav-btn flex flex-col items-center gap-0.5 py-1 text-[11px] font-extrabold">
       <i class="fa-solid fa-cash-register text-lg"></i> Store
     </button>
-    <button onclick="switchTab('inventory')" id="mnav-inventory" class="mnav-btn flex flex-col items-center gap-0.5 py-1 text-[11px] font-extrabold">
+    <button onclick="switchTab('inventory')" id="mnav-inventory" class="mnav-btn flex flex-col items-center gap-0.5 py-1 text-[11px] font-extrabold relative">
       <i class="fa-solid fa-boxes-stacked text-lg"></i> Inventory
+      <span id="mnavInvDot" class="hidden absolute top-1 right-5 w-2 h-2 rounded-full bg-rose-500"></span>
     </button>
     <button onclick="switchTab('sales')" id="mnav-sales" class="mnav-btn flex flex-col items-center gap-0.5 py-1 text-[11px] font-extrabold">
       <i class="fa-solid fa-receipt text-lg"></i> Sales
@@ -1122,6 +1125,7 @@
               class="w-full px-3.5 py-2.5 pr-14 border border-slate-300 rounded-xl text-base font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             <span id="stockModalUnit" class="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">pcs</span>
           </div>
+          <div id="stockModalPresets" class="flex flex-wrap gap-1.5 pt-1"></div>
         </div>
         <div class="bg-emerald-50 border border-emerald-100 rounded-xl px-4 py-3 flex items-center justify-between">
           <span class="text-xs font-bold text-emerald-700">New Stock</span>
@@ -3083,6 +3087,7 @@
       document.getElementById('statInventoryCost').textContent = fmtPHP(totalCost);
       document.getElementById('statInventoryRetail').textContent = fmtPHP(totalRetail);
       document.getElementById('statLowStock').textContent = lowCount;
+      updateInventoryAlertDots();
       const filtered = products.filter(p => {
         const matchQ = !q || String(p.name ?? '').toLowerCase().includes(q) || String(p.alias ?? '').toLowerCase().includes(q) || String(p.sku ?? '').toLowerCase().includes(q) || String(p.category ?? '').toLowerCase().includes(q);
         const stockVal = p.pricingType === 'load' ? getLoadTotalStock(p) : p.stock;
@@ -3379,11 +3384,28 @@
       document.getElementById('stockModalCurrent').textContent = isLoad ? fmtPHP(p.stock) : `${fmtQty(p.stock)} ${getUnitLabel(p)}`;
       document.getElementById('stockModalUnit').textContent = isLoad ? 'PHP' : getUnitLabel(p);
       document.getElementById('stockModalInput').value = isLoad ? 100 : 1;
+      const presetsWrap = document.getElementById('stockModalPresets');
+      if (presetsWrap) {
+        const cfg = getCurrencyConfig();
+        const presets = isLoad ? [100, 200, 500, 1000] : [1, 5, 10, 50];
+        presetsWrap.innerHTML = presets.map(v => {
+          const label = isLoad ? `${cfg.symbol}${v}` : `+${v}`;
+          return `<button type="button" onclick="applyStockPreset(${v})" class="flex-1 min-w-[56px] px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-emerald-100 hover:text-emerald-700 text-xs font-bold text-slate-700 transition">${label}</button>`;
+        }).join('');
+      }
       setStockModalMode('add');
       const modal = document.getElementById('stockModal');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
       setTimeout(() => document.getElementById('stockModalInput').select(), 50);
+    }
+
+    function applyStockPreset(val) {
+      const input = document.getElementById('stockModalInput');
+      if (!input) return;
+      const current = parseFloat(input.value) || 0;
+      input.value = Number((current + (Number(val) || 0)).toFixed(3));
+      updateStockModalPreview();
     }
 
     function closeStockModal() {
@@ -4186,6 +4208,14 @@
         updateHeaderSyncStatus();
         showToast('Network error while pushing.', 'error');
       }
+    }
+
+    function updateInventoryAlertDots() {
+      const hasLow = getLowStockItems().length > 0;
+      const navDot = document.getElementById('navInvDot');
+      const mnavDot = document.getElementById('mnavInvDot');
+      if (navDot) navDot.classList.toggle('hidden', !hasLow);
+      if (mnavDot) mnavDot.classList.toggle('hidden', !hasLow);
     }
 
     async function executeFullPull(url) {
