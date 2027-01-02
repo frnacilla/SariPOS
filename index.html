@@ -526,6 +526,23 @@
           </div>
         </div>
 
+        <!-- Persistent Install to Phone / Home Screen Card -->
+        <div id="syncInstallBanner" class="md:hidden bg-indigo-50 border border-indigo-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+              <i class="fa-solid fa-mobile-screen-button text-sm"></i>
+            </div>
+            <div>
+              <h3 class="text-xs font-bold text-indigo-900">Install SariPOS to Phone / Home Screen</h3>
+              <p id="syncInstallText" class="text-[11px] text-indigo-700 mt-0.5">Add SariPOS to your home screen for full-screen, app-like access even offline.</p>
+            </div>
+          </div>
+          <button type="button" id="syncInstallBtn" onclick="triggerPWAInstall()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition shrink-0 flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-download"></i> Install App
+          </button>
+        </div>
+
+        <!-- Store Settings -->
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
           <div class="flex items-center gap-2">
             <i class="fa-solid fa-shop text-indigo-600"></i>
@@ -539,13 +556,12 @@
             </div>
             <div>
               <label for="settingVendorDevice" class="block text-xs font-bold text-slate-600 mb-1">Vendor / Device</label>
-              <input id="settingVendorDevice" type="text" placeholder="e.g., Counter Tablet, Ate's Phone"
+              <input id="settingVendorDevice" type="text" placeholder="e.g., Counter Tablet"
                 class="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
             <div>
               <label for="settingCurrency" class="block text-xs font-bold text-slate-600 mb-1">Currency</label>
-              <select id="settingCurrency"
-                class="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <select id="settingCurrency" class="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
                 <option value="PHP">PHP (₱) — Philippine Peso</option>
                 <option value="USD">USD ($) — US Dollar</option>
                 <option value="EUR">EUR (€) — Euro</option>
@@ -556,7 +572,7 @@
             </div>
           </div>
           <div class="flex justify-end pt-1">
-            <button onclick="saveStoreSettings()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-xl text-sm font-bold shrink-0">Save</button>
+            <button type="button" onclick="saveStoreSettings()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-xl text-sm font-bold shrink-0">Save</button>
           </div>
         </div>
 
@@ -1453,6 +1469,7 @@
     let selectedPaymentMethod = 'Cash';
     let currentReceiptSale = null;
     let backupReminderDismissed = false;
+    let deferredInstallPrompt = null;
 
     let activeQtyProduct = null;
     let activeQtyCartEdit = false;
@@ -1571,6 +1588,46 @@
       } catch (e) {}
     }
 
+    function isAppInstalledStandalone() {
+      return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+    }
+
+    function isMobileDevice() {
+      return /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '') || window.innerWidth < 768;
+    }
+
+    function updatePWAInstallUI() {
+      const banner = document.getElementById('syncInstallBanner');
+      if (!banner) return;
+      banner.classList.toggle('hidden', isAppInstalledStandalone() || !isMobileDevice());
+    }
+
+    async function triggerPWAInstall() {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const { outcome } = await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        if (outcome === 'accepted') {
+          showToast('Installing SariPOS...');
+          updatePWAInstallUI();
+        }
+      } else {
+        showToast('Use your browser menu (⋮ or Share) → "Add to Home Screen" / "Install App".');
+      }
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      updatePWAInstallUI();
+    });
+
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      updatePWAInstallUI();
+      showToast('SariPOS installed to your device!');
+    });
+
     function init() {
       try {
         const savedProducts = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
@@ -1595,7 +1652,8 @@
         saveSettings();
       }
       document.getElementById('headerStoreName').textContent = settings.storeName;
-      document.getElementById('settingStoreName').value = settings.storeName;
+      const storeNameInput = document.getElementById('settingStoreName');
+      if (storeNameInput) storeNameInput.value = settings.storeName;
       const vendorInput = document.getElementById('settingVendorDevice');
       if (vendorInput) vendorInput.value = settings.vendorDevice || '';
       const currencySelect = document.getElementById('settingCurrency');
@@ -1608,6 +1666,7 @@
       updateCategoryDatalist();
       initPWAManifest();
       updateBackupReminderUI();
+      updatePWAInstallUI();
       switchTab('pos');
       renderCart();
     }
@@ -1975,7 +2034,7 @@
       if (tab === 'pos') renderPOS();
       if (tab === 'inventory') renderInventory();
       if (tab === 'sales') { renderSales(); setTimeout(updateDateRangeArrows, 50); }
-      if (tab === 'sync') updateBackupReminderUI();
+      if (tab === 'sync') { updateBackupReminderUI(); updatePWAInstallUI(); }
     }
 
     function toggleMobileCart(show) {
