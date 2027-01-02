@@ -181,7 +181,7 @@
         <button type="button" id="headerSyncStatus" onclick="togglePendingSyncPopover()" title="Click to view sync status & pending queue"
           class="text-[11px] text-emerald-600 font-semibold flex items-center gap-1 hover:opacity-80 transition text-left max-w-full">
           <span id="headerSyncDot" class="w-2 h-2 rounded-full bg-emerald-500 inline-block shrink-0"></span>
-          <span id="headerSyncText" class="truncate">Offline Ready · LocalStorage</span>
+          <span id="headerSyncText" class="truncate">Offline Ready · IndexedDB</span>
         </button>
 
         <!-- Pending Sync Queue Popover -->
@@ -4918,7 +4918,7 @@
     }
 
     function getWebhookDbLabel(url) {
-      if (!url) return 'LocalStorage';
+      if (!url) return 'IndexedDB';
       if (/script\.google\.com/i.test(url)) return 'Google Sheet';
       return 'Cloud DB';
     }
@@ -4942,7 +4942,7 @@
       } else {
         statusEl.className = 'text-[11px] text-emerald-600 font-semibold flex items-center gap-1 hover:opacity-80 transition text-left max-w-full';
         dotEl.className = 'w-2 h-2 rounded-full bg-emerald-500 inline-block shrink-0';
-        textEl.textContent = 'Offline Ready · LocalStorage';
+        textEl.textContent = 'Offline Ready · IndexedDB';
       }
     }
 
