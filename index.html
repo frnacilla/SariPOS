@@ -3,7 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#4f46e5" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="SariPOS" />
   <title>SariPOS - Offline Point of Sale & Inventory</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%234f46e5'/%3E%3Cpath d='M30 48l6-16h56l6 16H30zm0 8h68v40a8 8 0 0 1-8 8H38a8 8 0 0 1-8-8V56zm18 14v18h32V70H48z' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <link id="pwaManifestLink" rel="manifest" />
   <!-- Tailwind CSS (dynamic Play CDN cannot use static SRI; consider compiling locally for strict SRI) -->
   <script src="https://cdn.tailwindcss.com" referrerpolicy="no-referrer"></script>
   <!-- Font Awesome Icons -->
@@ -107,30 +113,26 @@
       40% { transform: scale(1.1); }
       100% { transform: scale(1); }
     }
-    .cart-pop {
-      animation: cartPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-    }
+    .cart-pop { animation: cartPop 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
     @keyframes cartItemPop {
       0% { transform: scale(1); background-color: #eef2ff; border-color: #818cf8; }
       45% { transform: scale(1.02); background-color: #e0e7ff; border-color: #6366f1; }
       100% { transform: scale(1); }
     }
-    .cart-item-pop {
-      animation: cartItemPop 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    /* Hide number input spinner arrows across the entire app */
+    .cart-item-pop { animation: cartItemPop 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
     input[type="number"]::-webkit-outer-spin-button,
     input[type="number"]::-webkit-inner-spin-button {
       -webkit-appearance: none;
       margin: 0;
     }
-    input[type="number"] {
-      -moz-appearance: textfield;
-    }
+    input[type="number"] { -moz-appearance: textfield; }
     @media print {
       body * { visibility: hidden; }
-      #receiptPrintArea, #receiptPrintArea * { visibility: visible; }
-      #receiptPrintArea {
+      body:not(.printing-restock) #receiptPrintArea,
+      body:not(.printing-restock) #receiptPrintArea * { visibility: visible; }
+      body.printing-restock #restockPrintArea,
+      body.printing-restock #restockPrintArea * { visibility: visible; }
+      #receiptPrintArea, #restockPrintArea {
         position: fixed;
         top: 0;
         left: 0;
@@ -149,22 +151,39 @@
 <body class="bg-slate-100 text-slate-800 h-[100dvh] flex flex-col overflow-hidden">
 
   <!-- ==================== TOP NAVIGATION BAR ==================== -->
-  <header class="bg-white border-b border-slate-200 px-3 sm:px-5 py-2.5 pt-safe px-safe flex items-center justify-between gap-2 shrink-0 z-30 shadow-sm">
+  <header class="bg-white border-b border-slate-200 px-3 sm:px-5 py-2.5 pt-safe px-safe flex items-center justify-between gap-2 shrink-0 z-30 shadow-sm relative">
     <div class="flex items-center gap-2.5 min-w-0">
       <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
         <i class="fa-solid fa-store text-base"></i>
       </div>
-      <div class="min-w-0">
+      <div class="min-w-0 relative">
         <h1 id="headerStoreName" class="font-extrabold text-slate-900 text-sm sm:text-base leading-tight truncate">My Sari-Sari Store</h1>
-        <p id="headerSyncStatus" class="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
+        <button type="button" id="headerSyncStatus" onclick="togglePendingSyncPopover()" title="Click to view sync status & pending queue"
+          class="text-[11px] text-emerald-600 font-semibold flex items-center gap-1 hover:opacity-80 transition text-left max-w-full">
           <span id="headerSyncDot" class="w-2 h-2 rounded-full bg-emerald-500 inline-block shrink-0"></span>
           <span id="headerSyncText" class="truncate">Offline Ready · LocalStorage</span>
-        </p>
+        </button>
+
+        <!-- Pending Sync Queue Popover -->
+        <div id="pendingSyncPopover" class="hidden absolute left-0 top-full mt-2 w-72 bg-white border border-slate-200 rounded-2xl shadow-xl p-3.5 z-50 space-y-2.5">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+            <h3 class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+              <i class="fa-solid fa-clock-rotate-left text-indigo-500"></i> Pending Sync Queue
+            </h3>
+            <button type="button" onclick="closePendingSyncPopover()" class="text-slate-400 hover:text-slate-600 p-0.5">
+              <i class="fa-solid fa-xmark text-xs"></i>
+            </button>
+          </div>
+          <div id="pendingSyncPopoverBody" class="text-[11px] text-slate-600 space-y-1"></div>
+          <div class="flex gap-1.5 pt-1 border-t border-slate-100">
+            <button type="button" onclick="retryPendingSync()" class="flex-1 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition">Retry Sync Now</button>
+            <button type="button" onclick="clearPendingSyncQueuePrompt()" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-bold transition">Clear Queue</button>
+          </div>
+        </div>
       </div>
     </div>
 
     <div class="flex items-center gap-2 shrink-0">
-      <!-- Manual Sync Button (left of desktop nav tabs, rightmost on mobile) -->
       <button type="button" id="headerSyncBtn" onclick="pushToCloudWebhook()" title="Sync Now"
         class="w-9 h-9 md:w-auto md:px-3 md:py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 active:scale-95 text-indigo-600 border border-indigo-200/70 flex items-center justify-center gap-1.5 text-xs font-bold transition shrink-0">
         <i id="headerSyncIcon" class="fa-solid fa-rotate text-sm"></i>
@@ -182,8 +201,9 @@
         <button onclick="switchTab('sales')" id="nav-sales" class="nav-btn px-4 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-2">
           <i class="fa-solid fa-receipt"></i> Sales History
         </button>
-        <button onclick="switchTab('sync')" id="nav-sync" class="nav-btn px-4 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-2">
+        <button onclick="switchTab('sync')" id="nav-sync" class="nav-btn px-4 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-2 relative">
           <i class="fa-solid fa-cloud-arrow-up"></i> Sync & Backup
+          <span id="navSyncDot" class="hidden absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-500"></span>
         </button>
       </nav>
     </div>
@@ -248,7 +268,6 @@
         <div id="cartItemsList" class="flex-1 overflow-y-auto p-3 space-y-2"></div>
 
         <div class="border-t border-slate-200 p-4 bg-slate-50 space-y-3 shrink-0">
-          <!-- Smart Search for Cart Items -->
           <div class="relative">
             <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
             <input id="cartSearch" type="text" oninput="toggleClearBtn('cartSearch'); renderCart()" placeholder="Search items in cart..."
@@ -326,6 +345,11 @@
               Low-Stock Only
             </label>
             <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="openRestockModal()" title="View Restock List"
+                class="bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/70 w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shrink-0">
+                <i class="fa-solid fa-clipboard-list"></i>
+                <span class="hidden sm:inline">Restock List</span>
+              </button>
               <button type="button" onclick="openCategoryModal()" title="Manage Categories"
                 class="bg-slate-100 hover:bg-slate-200 text-slate-700 w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shrink-0">
                 <i class="fa-solid fa-tags"></i>
@@ -385,7 +409,6 @@
           </div>
         </div>
 
-        <!-- Date Range Filter Pills -->
         <div class="flex items-center gap-1.5 shrink-0">
           <span class="text-[11px] font-bold text-slate-500 mr-0.5 shrink-0"><i class="fa-regular fa-calendar mr-1"></i>Range:</span>
           <button type="button" id="dateRangeLeftArrow" onclick="scrollDateRange(-140)" title="Scroll left"
@@ -465,6 +488,22 @@
     <!-- ==================== TAB 4: SYNC & BACKUP HUB ==================== -->
     <section id="tab-sync" class="hidden h-full overflow-y-auto p-3 sm:p-5 pb-24 md:pb-6">
       <div class="max-w-4xl mx-auto space-y-4">
+
+        <!-- 7-Day Auto-Backup Reminder Banner -->
+        <div id="backupReminderBanner" class="hidden bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5">
+            <i class="fa-solid fa-triangle-exclamation text-amber-600 mt-0.5 shrink-0"></i>
+            <div>
+              <h3 class="text-xs font-bold text-amber-900">Backup Reminder</h3>
+              <p id="backupReminderText" class="text-[11px] text-amber-700 mt-0.5">It has been over 7 days since your last JSON backup or cloud sync.</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="exportFullBackupJSON()" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition">Backup Now</button>
+            <button type="button" onclick="dismissBackupReminder()" class="px-2.5 py-1.5 rounded-xl bg-white border border-amber-200 text-amber-700 hover:bg-amber-100 text-xs font-bold transition">Dismiss</button>
+          </div>
+        </div>
+
         <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
           <div class="flex items-center gap-2">
             <i class="fa-solid fa-shop text-indigo-600"></i>
@@ -597,11 +636,17 @@
             <label for="settingWebhookToken" class="text-[11px] font-bold text-slate-600 shrink-0"><i class="fa-solid fa-key text-indigo-500 mr-1"></i>Sync Token <span class="font-normal text-slate-400">(optional)</span></label>
             <div class="relative flex-1 min-w-0">
               <input id="settingWebhookToken" type="password" oninput="settings.webhookToken = this.value.trim(); saveSettings(); updateTokenQrIconVisibility();" placeholder="Must match API_SECRET in Apps Script Properties"
-                class="w-full pl-3 pr-10 py-1.5 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
-              <button type="button" id="tokenQrIconBtn" onclick="openTokenQrModal()" title="Show Hashed Sync Token QR Code"
-                class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg text-indigo-600 hover:bg-indigo-50 flex items-center justify-center transition">
-                <i class="fa-solid fa-qrcode text-xs"></i>
-              </button>
+                class="w-full pl-3 pr-16 py-1.5 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              <div class="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                <button type="button" id="toggleTokenVisibilityBtn" onclick="toggleTokenVisibility()" title="Show/Hide Sync Token"
+                  class="w-6 h-6 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 flex items-center justify-center transition">
+                  <i id="toggleTokenVisibilityIcon" class="fa-solid fa-eye text-xs"></i>
+                </button>
+                <button type="button" id="tokenQrIconBtn" onclick="openTokenQrModal()" title="Show Sync Token QR Code"
+                  class="hidden w-6 h-6 rounded-lg text-indigo-600 hover:bg-indigo-50 flex items-center justify-center transition">
+                  <i class="fa-solid fa-qrcode text-xs"></i>
+                </button>
+              </div>
             </div>
             <button type="button" onclick="openScannerModal('webhookToken')" title="Scan QR Code for Sync Token"
               class="bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-700 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shrink-0">
@@ -634,8 +679,9 @@
     <button onclick="switchTab('sales')" id="mnav-sales" class="mnav-btn flex flex-col items-center gap-0.5 py-1 text-[11px] font-extrabold">
       <i class="fa-solid fa-receipt text-lg"></i> Sales
     </button>
-    <button onclick="switchTab('sync')" id="mnav-sync" class="mnav-btn flex flex-col items-center gap-0.5 py-1 text-[11px] font-extrabold">
+    <button onclick="switchTab('sync')" id="mnav-sync" class="mnav-btn flex flex-col items-center gap-0.5 py-1 text-[11px] font-extrabold relative">
       <i class="fa-solid fa-cloud-arrow-up text-lg"></i> Sync
+      <span id="mnavSyncDot" class="hidden absolute top-1 right-6 w-2 h-2 rounded-full bg-amber-500"></span>
     </button>
   </nav>
 
@@ -872,7 +918,6 @@
         </button>
       </div>
       <div class="p-4 space-y-3 overflow-y-auto">
-        <!-- Input Mode Toggle: Camera vs USB/Wireless Laser Scanner -->
         <div class="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl shrink-0">
           <button type="button" id="scanTabCamera" onclick="setScannerInputMode('camera')"
             class="py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition bg-white text-indigo-600 shadow-sm">
@@ -884,7 +929,6 @@
           </button>
         </div>
 
-        <!-- Camera Preview Container -->
         <div id="scannerCameraWrap" class="space-y-3">
           <div class="relative rounded-xl overflow-hidden bg-slate-900 min-h-[180px] max-h-[42dvh] flex items-center justify-center">
             <div id="qrReader" class="w-full"></div>
@@ -900,7 +944,6 @@
           </label>
         </div>
 
-        <!-- Laser Scanner Status Container -->
         <div id="scannerLaserWrap" class="hidden rounded-xl border-2 border-dashed border-indigo-200 bg-indigo-50/60 p-5 text-center space-y-2">
           <div class="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-600 mx-auto flex items-center justify-center text-xl">
             <i class="fa-solid fa-barcode"></i>
@@ -936,16 +979,16 @@
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <button type="button" onclick="selectPaymentMethod('Cash')" class="pay-method-btn py-2.5 rounded-xl border-2 text-xs font-bold flex flex-col items-center gap-1 transition">
-            <i class="fa-solid fa-money-bill-wave text-base"></i> Cash
+            <i class="fa-solid fa-money-bill-wave text-base text-emerald-500"></i> Cash
           </button>
-          <button type="button" onclick="selectPaymentMethod('GCash/QR')" class="pay-method-btn py-2.5 rounded-xl border-2 text-xs font-bold flex flex-col items-center gap-1 transition">
-            <i class="fa-solid fa-qrcode text-base"></i> GCash/QR
+          <button type="button" onclick="selectPaymentMethod('E-Pay')" class="pay-method-btn py-2.5 rounded-xl border-2 text-xs font-bold flex flex-col items-center gap-1 transition">
+            <i class="fa-solid fa-qrcode text-base text-sky-500"></i> E-Pay
           </button>
           <button type="button" onclick="selectPaymentMethod('Card')" class="pay-method-btn py-2.5 rounded-xl border-2 text-xs font-bold flex flex-col items-center gap-1 transition">
-            <i class="fa-solid fa-credit-card text-base"></i> Card
+            <i class="fa-solid fa-credit-card text-base text-violet-500"></i> Card
           </button>
           <button type="button" onclick="selectPaymentMethod('Credit (utang)')" class="pay-method-btn py-2.5 rounded-xl border-2 text-xs font-bold flex flex-col items-center gap-1 transition">
-            <i class="fa-solid fa-book-open text-base"></i> Credit (utang)
+            <i class="fa-solid fa-book-open text-base text-amber-500"></i> Credit (utang)
           </button>
         </div>
         <div id="creditCustomerSection" class="hidden space-y-1.5 bg-amber-50 border border-amber-200 rounded-xl p-3">
@@ -1070,10 +1113,39 @@
         </button>
       </div>
       <div id="receiptPrintArea" class="p-5 overflow-y-auto text-xs font-mono text-slate-800 space-y-2"></div>
-      <div class="p-4 border-t border-slate-200 bg-slate-50 flex gap-2 no-print">
-        <button type="button" onclick="closeReceiptModal()" class="flex-1 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold">Close</button>
-        <button type="button" onclick="window.print()" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm">
-          <i class="fa-solid fa-print"></i> Print Receipt
+      <div class="p-4 border-t border-slate-200 bg-slate-50 grid grid-cols-3 gap-2 no-print">
+        <button type="button" onclick="downloadReceiptImage()" class="py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+          <i class="fa-solid fa-download"></i> Save
+        </button>
+        <button type="button" onclick="copyReceiptSummary()" class="py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+          <i class="fa-solid fa-copy"></i> Copy
+        </button>
+        <button type="button" onclick="window.print()" class="py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition">
+          <i class="fa-solid fa-print"></i> Print
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: RESTOCK LIST ==================== -->
+  <div id="restockModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center overflow-y-auto p-3 sm:p-4">
+    <div class="bg-white rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 no-print">
+        <h3 class="font-bold text-slate-900 text-sm">Restock List</h3>
+        <button type="button" onclick="closeRestockModal()" class="text-slate-400 hover:text-slate-600 p-1">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <div id="restockPrintArea" class="p-5 overflow-y-auto text-xs font-mono text-slate-800 space-y-2"></div>
+      <div class="p-4 border-t border-slate-200 bg-slate-50 grid grid-cols-3 gap-2 no-print">
+        <button type="button" onclick="downloadRestockImage()" class="py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+          <i class="fa-solid fa-download"></i> Save
+        </button>
+        <button type="button" onclick="copyRestockList()" class="py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+          <i class="fa-solid fa-copy"></i> Copy
+        </button>
+        <button type="button" onclick="printRestockList()" class="py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition">
+          <i class="fa-solid fa-print"></i> Print
         </button>
       </div>
     </div>
@@ -1136,6 +1208,29 @@
           <button type="button" onclick="confirmEditCustomerName()" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm">Save Name</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: MONTH / YEAR PICKER ==================== -->
+  <div id="monthPickerModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[60] hidden items-center justify-center overflow-y-auto p-3 sm:p-4">
+    <div class="bg-white rounded-2xl w-full max-w-xs max-h-[90dvh] overflow-y-auto p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-slate-900 text-sm">Filter by Month / Year</h3>
+        <button type="button" onclick="closeMonthPickerModal()" class="text-slate-400 hover:text-slate-600 p-1">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+        <button type="button" onclick="changeMonthPickerYear(-1)" class="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-600 flex items-center justify-center transition">
+          <i class="fa-solid fa-chevron-left text-xs"></i>
+        </button>
+        <span id="monthPickerYearLabel" class="font-extrabold text-slate-900 text-sm">2027</span>
+        <button type="button" onclick="changeMonthPickerYear(1)" class="w-8 h-8 rounded-lg hover:bg-slate-200 text-slate-600 flex items-center justify-center transition">
+          <i class="fa-solid fa-chevron-right text-xs"></i>
+        </button>
+      </div>
+      <div id="monthPickerGrid" class="grid grid-cols-3 gap-2"></div>
+      <button type="button" onclick="setSalesCustomMonth(''); closeMonthPickerModal();" class="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">Clear Month Filter</button>
     </div>
   </div>
 
@@ -1316,10 +1411,12 @@
 
     let products = [];
     let sales = [];
-    let settings = { storeName: 'My Sari-Sari Store', vendorDevice: '', deviceId: '', webhookUrl: '', webhookToken: '', lastSync: null, cameraPermissionGranted: false, scannerInputMode: 'camera', customCategories: [] };
+    let settings = { storeName: 'My Sari-Sari Store', vendorDevice: '', deviceId: '', webhookUrl: '', webhookToken: '', lastSync: null, lastBackupAt: null, cameraPermissionGranted: false, scannerInputMode: 'camera', customCategories: [] };
     let cart = [];
     let activeCategory = 'All';
     let selectedPaymentMethod = 'Cash';
+    let currentReceiptSale = null;
+    let backupReminderDismissed = false;
 
     let activeQtyProduct = null;
     let activeQtyCartEdit = false;
@@ -1345,18 +1442,20 @@
     let editingCategoryName = null;
     let invSearchFromScan = false;
     let salesDateFilter = 'all';
-    let salesCustomMonth = ''; // Format: 'YYYY-MM'
+    let salesCustomMonth = '';
     let monthPickerYear = new Date().getFullYear();
     const expandedCreditCustomers = new Set();
     const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const PENDING_QUEUE_KEY = 'saripos_pending_sync_queue_v1';
     let pendingSyncQueue = [];
+
     function fmtPHP(val) { return '₱' + (Number(val) || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
     function fmtQty(val) { const n = Number(val) || 0; return Number.isInteger(n) ? n.toString() : parseFloat(n.toFixed(3)).toString(); }
     function getUnitLabel(p) { return (p && p.unit) ? p.unit : 'pcs'; }
     function getEffectiveUnitPrice(p) { return (p.pricingType === 'bundle' && p.bundleQty > 0) ? p.price / p.bundleQty : p.price; }
     function getEffectiveUnitCost(p) { return (p.pricingType === 'bundle' && p.bundleQty > 0) ? p.cost / p.bundleQty : p.cost; }
     function getLoadTotalStock(p) { return Number(p?.stock) || 0; }
+    function formatPaymentMethodLabel(method) { return method === 'GCash/QR' ? 'E-Pay (GCash/QR)' : (method || 'Cash'); }
     function escapeHTML(str) {
       return String(str ?? '')
         .replace(/&/g, '&amp;')
@@ -1385,6 +1484,29 @@
       if (p.pricingType === 'bundle' && p.bundleQty > 1) return `${fmtQty(p.bundleQty)} ${unit} for ${fmtPHP(p.price)}`;
       if (p.pricingType === 'weight') return `${fmtPHP(p.price)} / ${unit}`;
       return fmtPHP(p.price);
+    }
+
+    function initPWAManifest() {
+      const link = document.getElementById('pwaManifestLink');
+      if (!link || typeof Blob === 'undefined' || typeof URL === 'undefined') return;
+      const iconSvg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%234f46e5'/%3E%3Cpath d='M30 48l6-16h56l6 16H30zm0 8h68v40a8 8 0 0 1-8 8H38a8 8 0 0 1-8-8V56zm18 14v18h32V70H48z' fill='%23ffffff'/%3E%3C/svg%3E";
+      const manifest = {
+        name: settings.storeName || 'SariPOS',
+        short_name: 'SariPOS',
+        description: 'Offline Point of Sale & Inventory for Sari-Sari Stores',
+        start_url: '.',
+        display: 'standalone',
+        background_color: '#f1f5f9',
+        theme_color: '#4f46e5',
+        icons: [
+          { src: iconSvg, sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+          { src: iconSvg, sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }
+        ]
+      };
+      try {
+        const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+        link.href = URL.createObjectURL(blob);
+      } catch (e) {}
     }
 
     function init() {
@@ -1419,8 +1541,115 @@
       if (tokenInput) tokenInput.value = settings.webhookToken || '';
       updateLastSyncBadge();
       updateCategoryDatalist();
+      initPWAManifest();
+      updateBackupReminderUI();
       switchTab('pos');
       renderCart();
+    }
+
+    function updateBackupReminderUI() {
+      const banner = document.getElementById('backupReminderBanner');
+      const txt = document.getElementById('backupReminderText');
+      const navDot = document.getElementById('navSyncDot');
+      const mnavDot = document.getElementById('mnavSyncDot');
+      const lastMs = Math.max(
+        settings.lastBackupAt ? new Date(settings.lastBackupAt).getTime() : 0,
+        settings.lastSync ? new Date(settings.lastSync).getTime() : 0
+      );
+      const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+      const isOverdue = !lastMs || (Date.now() - lastMs) > sevenDaysMs;
+      if (navDot) navDot.classList.toggle('hidden', !isOverdue);
+      if (mnavDot) mnavDot.classList.toggle('hidden', !isOverdue);
+      if (banner) banner.classList.toggle('hidden', !isOverdue || backupReminderDismissed);
+      if (txt && isOverdue) {
+        txt.textContent = lastMs
+          ? `Last backup/sync was ${Math.floor((Date.now() - lastMs) / (24 * 60 * 60 * 1000))} day(s) ago. Export a JSON backup to protect your data.`
+          : 'You have not backed up or synced yet. Export a JSON backup to protect your store data.';
+      }
+    }
+
+    function dismissBackupReminder() {
+      backupReminderDismissed = true;
+      const banner = document.getElementById('backupReminderBanner');
+      if (banner) banner.classList.add('hidden');
+    }
+
+    function togglePendingSyncPopover() {
+      const pop = document.getElementById('pendingSyncPopover');
+      if (!pop) return;
+      const willOpen = pop.classList.contains('hidden');
+      if (willOpen) renderPendingSyncPopover();
+      pop.classList.toggle('hidden', !willOpen);
+    }
+
+    function closePendingSyncPopover() {
+      const pop = document.getElementById('pendingSyncPopover');
+      if (pop) pop.classList.add('hidden');
+    }
+
+    function renderPendingSyncPopover() {
+      const body = document.getElementById('pendingSyncPopoverBody');
+      if (!body) return;
+      const q = Array.isArray(pendingSyncQueue) ? pendingSyncQueue : [];
+      if (q.length === 0) {
+        body.innerHTML = `<p class="text-emerald-600 font-semibold"><i class="fa-solid fa-circle-check mr-1"></i>No queued events. All changes are up to date.</p>`;
+        return;
+      }
+      const counts = {};
+      q.forEach(evt => {
+        const key = evt.action || 'unknown';
+        counts[key] = (counts[key] || 0) + 1;
+      });
+      body.innerHTML = `<p class="font-bold text-slate-800">${q.length} event(s) waiting to upload:</p>` +
+        Object.entries(counts).map(([k, v]) => `<div class="flex justify-between"><span>${escapeHTML(k)}</span><span class="font-bold text-indigo-600">${v}</span></div>`).join('');
+    }
+
+    async function retryPendingSync() {
+      closePendingSyncPopover();
+      const url = (settings.webhookUrl || '').trim();
+      if (!url) return showToast('Configure a Webhook URL in Sync & Backup first.', 'error');
+      await pullDeltaFromCloudWebhook(url);
+    }
+
+    function clearPendingSyncQueuePrompt() {
+      closePendingSyncPopover();
+      if (!pendingSyncQueue.length) return showToast('Pending queue is already empty.');
+      showConfirm('Clear Pending Queue?', `Discard ${pendingSyncQueue.length} queued sync event(s)?`, () => {
+        pendingSyncQueue = [];
+        savePendingQueue();
+        updateHeaderSyncStatus();
+        showToast('Pending sync queue cleared.');
+      });
+    }
+
+    function toggleTokenVisibility() {
+      const input = document.getElementById('settingWebhookToken');
+      const icon = document.getElementById('toggleTokenVisibilityIcon');
+      if (!input || !icon) return;
+      const isHidden = input.type === 'password';
+      input.type = isHidden ? 'text' : 'password';
+      icon.className = isHidden ? 'fa-solid fa-eye-slash text-xs' : 'fa-solid fa-eye text-xs';
+    }
+
+    function copyRestockList() {
+      const lowItems = products.filter(p => (p.pricingType === 'load' ? getLoadTotalStock(p) : p.stock) <= p.threshold);
+      if (lowItems.length === 0) return showToast('No low-stock items to restock!');
+      const header = `🛒 ${settings.storeName || 'SariPOS'} — Low-Stock Restock List (${new Date().toLocaleDateString()})`;
+      const lines = lowItems.map((p, idx) => {
+        const isLoad = p.pricingType === 'load';
+        const stockVal = isLoad ? getLoadTotalStock(p) : p.stock;
+        const unit = isLoad ? 'PHP' : getUnitLabel(p);
+        const curStr = isLoad ? fmtPHP(stockVal) : `${fmtQty(stockVal)} ${unit}`;
+        const thrStr = isLoad ? fmtPHP(p.threshold) : `${fmtQty(p.threshold)} ${unit}`;
+        return `${idx + 1}. ${p.name} — Stock: ${curStr} (Alert ≤ ${thrStr})`;
+      });
+      const text = [header, ...lines].join('\n');
+      const tmp = document.createElement('textarea');
+      tmp.value = text;
+      document.body.appendChild(tmp);
+      tmp.select();
+      try { document.execCommand('copy'); showToast(`Copied ${lowItems.length} low-stock item(s)!`); } catch (e) { showToast('Could not copy restock list.', 'error'); }
+      tmp.remove();
     }
 
     function getAllCategories() {
@@ -1434,7 +1663,7 @@
       if (!sel) return;
       const currentVal = sel.value;
       const unique = getAllCategories();
-      sel.innerHTML = unique.map(cat => `<option value="${cat.replace(/"/g, '&quot;')}">${cat}</option>`).join('');
+      sel.innerHTML = unique.map(cat => `<option value="${escapeHTML(cat)}">${escapeHTML(cat)}</option>`).join('');
       if (currentVal && unique.includes(currentVal)) sel.value = currentVal;
     }
 
@@ -1461,7 +1690,7 @@
       listEl.innerHTML = cats.map(cat => {
         const count = products.filter(p => String(p.category ?? '').trim() === cat).length;
         const safeCat = cat.replace(/'/g, "\\'");
-        const safeAttr = cat.replace(/"/g, '&quot;');
+        const safeAttr = escapeHTML(cat);
         if (editingCategoryName === cat) {
           return `
             <div class="flex items-center gap-1.5 px-2.5 py-2 bg-indigo-50/70 rounded-xl">
@@ -1481,7 +1710,7 @@
         return `
           <div class="flex items-center justify-between gap-2 px-3 py-2.5 hover:bg-slate-50 rounded-xl">
             <div class="min-w-0">
-              <p class="font-bold text-slate-800 text-xs truncate">${cat}</p>
+              <p class="font-bold text-slate-800 text-xs truncate">${safeAttr}</p>
               <p class="text-[10px] text-slate-400">${count} product(s)</p>
             </div>
             <div class="flex items-center gap-1 shrink-0">
@@ -1605,13 +1834,7 @@
         if (item.pricingType === 'load' || prod.pricingType === 'load') {
           const amount = Number(item.loadAmount) || 0;
           const fee = getLoadFee(prod, amount);
-          updated.push({
-            ...item,
-            sku: prod.sku,
-            price: amount + fee,
-            cost: amount,
-            loadFee: fee
-          });
+          updated.push({ ...item, sku: prod.sku, price: amount + fee, cost: amount, loadFee: fee });
         } else {
           updated.push({
             ...item,
@@ -1702,12 +1925,13 @@
         document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
         const dBtn = document.getElementById(`nav-${t}`);
         const mBtn = document.getElementById(`mnav-${t}`);
-        if (dBtn) dBtn.className = `nav-btn px-4 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-2 ${t === tab ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`;
-        if (mBtn) mBtn.className = `mnav-btn flex flex-col items-center gap-0.5 py-1 text-[11px] font-extrabold ${t === tab ? 'text-indigo-600' : 'text-slate-500'}`;
+        if (dBtn) dBtn.className = `nav-btn px-4 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-2 relative ${t === tab ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`;
+        if (mBtn) mBtn.className = `mnav-btn flex flex-col items-center gap-0.5 py-1 text-[11px] font-extrabold relative ${t === tab ? 'text-indigo-600' : 'text-slate-500'}`;
       });
       if (tab === 'pos') renderPOS();
       if (tab === 'inventory') renderInventory();
       if (tab === 'sales') { renderSales(); setTimeout(updateDateRangeArrows, 50); }
+      if (tab === 'sync') updateBackupReminderUI();
     }
 
     function toggleMobileCart(show) {
@@ -1749,9 +1973,9 @@
     function renderPOS() {
       const categories = ['All', ...new Set(products.map(p => p.category))];
       document.getElementById('posCategoryPills').innerHTML = categories.map(cat => `
-        <button onclick="activeCategory='${cat}'; renderPOS();"
+        <button onclick="activeCategory='${cat.replace(/'/g, "\\'")}'; renderPOS();"
           class="px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition ${activeCategory === cat ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
-          ${cat}
+          ${escapeHTML(cat)}
         </button>
       `).join('');
       renderPOSProducts();
@@ -1775,13 +1999,13 @@
         const lowStock = totalStock > 0 && totalStock <= p.threshold;
         const unit = getUnitLabel(p);
         const isSpecial = p.pricingType === 'weight' || p.pricingType === 'load' || (p.pricingType === 'bundle' && p.bundleQty > 1);
-        const stockLabel = outOfStock ? 'OUT' : (p.pricingType === 'load' ? fmtPHP(totalStock) : `${fmtQty(totalStock)} ${unit}`);
+        const stockLabel = outOfStock ? 'OUT' : (p.pricingType === 'load' ? fmtPHP(totalStock) : `${fmtQty(totalStock)} ${escapeHTML(unit)}`);
         return `
           <button onclick="addToCart('${p.id}')" ${outOfStock ? 'disabled' : ''}
             class="text-left bg-white border ${lowStock ? 'border-rose-200' : 'border-slate-200'} rounded-2xl p-3 shadow-sm hover:border-indigo-400 hover:shadow-md active:scale-[0.97] transition flex flex-col justify-between gap-2 ${outOfStock ? 'opacity-50 cursor-not-allowed' : ''}">
             <div>
               <div class="flex items-start justify-between gap-1 mb-1">
-                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">${p.sku}</span>
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">${escapeHTML(p.sku)}</span>
                 <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${outOfStock ? 'bg-slate-200 text-slate-600' : lowStock ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'}">
                   ${stockLabel}
                 </span>
@@ -1895,7 +2119,7 @@
       document.getElementById('qtyModalUnitSuffix').textContent = (isBundle && qtyModalMode === 'bundle') ? 'bdl' : unit;
       document.getElementById('qtyInputLabel').textContent = `Enter quantity in ${suffix}`;
       const presets = prod.pricingType === 'weight' ? [0.25, 0.35, 0.5, 0.75, 1, 1.5, 2] : (isBundle && qtyModalMode === 'bundle') ? [1, 2, 3, 4, 5] : [1, 2, 3, 5, 6, 10, 12];
-      document.getElementById('qtyModalPresets').innerHTML = presets.map(v => `<button type="button" onclick="document.getElementById('qtyModalInput').value=${v}; updateQtyModalPreview();" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 text-xs font-bold text-slate-700 transition">${v} ${(isBundle && qtyModalMode === 'bundle') ? 'bdl' : unit}</button>`).join('');
+      document.getElementById('qtyModalPresets').innerHTML = presets.map(v => `<button type="button" onclick="document.getElementById('qtyModalInput').value=${v}; updateQtyModalPreview();" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 hover:text-indigo-700 text-xs font-bold text-slate-700 transition">${v} ${(isBundle && qtyModalMode === 'bundle') ? 'bdl' : escapeHTML(unit)}</button>`).join('');
       updateQtyModalPreview();
     }
 
@@ -1950,7 +2174,7 @@
       document.getElementById('loadModalAmount').value = editItem ? (editItem.loadAmount || 10) : 10;
       document.getElementById('loadModalNetworks').innerHTML = networks.map(net => {
         const safeNet = String(net).replace(/'/g, "\\'");
-        return `<button type="button" onclick="selectLoadNetwork('${safeNet}')" class="load-net-pill px-3 py-1.5 rounded-xl border text-xs font-bold transition ${net === selectedLoadNetwork ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-indigo-50'}">${net}</button>`;
+        return `<button type="button" onclick="selectLoadNetwork('${safeNet}')" class="load-net-pill px-3 py-1.5 rounded-xl border text-xs font-bold transition ${net === selectedLoadNetwork ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-indigo-50'}">${escapeHTML(net)}</button>`;
       }).join('');
       const submitBtn = document.querySelector('#loadModal button[onclick="confirmLoadModal()"]');
       if (submitBtn) submitBtn.textContent = editItem ? 'Save Changes' : 'Add to Order';
@@ -2108,9 +2332,7 @@
       setScannerInputMode(savedMode);
     }
 
-    function openScannerForProductSku() {
-      openScannerModal('fillSku');
-    }
+    function openScannerForProductSku() { openScannerModal('fillSku'); }
 
     async function closeScannerModal() {
       await stopCameraScanner();
@@ -2299,7 +2521,7 @@
         lastScannedProductId = prod.id;
         const totalStock = prod.pricingType === 'load' ? getLoadTotalStock(prod) : prod.stock;
         const outOfStock = totalStock <= 0;
-        const stockText = outOfStock ? 'Out of Stock' : (prod.pricingType === 'load' ? fmtPHP(totalStock) : `${fmtQty(totalStock)} ${getUnitLabel(prod)}`);
+        const stockText = outOfStock ? 'Out of Stock' : (prod.pricingType === 'load' ? fmtPHP(totalStock) : `${fmtQty(totalStock)} ${escapeHTML(getUnitLabel(prod))}`);
         resultBox.className = 'rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 space-y-3';
         resultBox.innerHTML = `
           <div class="flex items-start justify-between gap-2">
@@ -2352,8 +2574,10 @@
       document.getElementById('creditCustomerName').value = '';
       updateCreditCustomerDatalist();
       selectPaymentMethod('Cash');
-      const quickAmounts = [Math.ceil(total), Math.ceil(total / 50) * 50, Math.ceil(total / 100) * 100, 500, 1000].filter((v, i, a) => v >= total && a.indexOf(v) === i).slice(0, 4);
-      document.getElementById('quickCashBtns').innerHTML = quickAmounts.map(amt => `<button type="button" onclick="document.getElementById('cashTenderedInput').value=${amt}; updateChangeDisplay();" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">₱${amt}</button>`).join('');
+      const stdBills = [20, 50, 100, 500, 1000];
+      const billBtns = stdBills.filter(v => v >= total);
+      const exactBtnHtml = `<button type="button" onclick="document.getElementById('cashTenderedInput').value=${total.toFixed(2)}; updateChangeDisplay();" class="px-3 py-1.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-xs font-bold text-indigo-700">Exact</button>`;
+      document.getElementById('quickCashBtns').innerHTML = exactBtnHtml + billBtns.map(amt => `<button type="button" onclick="document.getElementById('cashTenderedInput').value=${amt}; updateChangeDisplay();" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">₱${amt}</button>`).join('');
       updateChangeDisplay();
       const modal = document.getElementById('checkoutModal');
       modal.classList.remove('hidden');
@@ -2364,7 +2588,7 @@
       const dl = document.getElementById('creditCustomerOptions');
       if (!dl) return;
       const names = [...new Set(sales.map(s => (s.customerName || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-      dl.innerHTML = names.map(n => `<option value="${n.replace(/"/g, '&quot;')}"></option>`).join('');
+      dl.innerHTML = names.map(n => `<option value="${escapeHTML(n)}"></option>`).join('');
     }
 
     function closeCheckoutModal() {
@@ -2376,9 +2600,34 @@
     function selectPaymentMethod(method) {
       selectedPaymentMethod = method;
       const isCredit = method === 'Credit (utang)' || method === 'Store Credit';
+      const styles = {
+        'Cash': {
+          active: 'border-emerald-500 bg-emerald-50 text-emerald-700 shadow-sm',
+          inactive: 'border-slate-200 text-slate-600 hover:border-emerald-300 hover:bg-emerald-50/40'
+        },
+        'E-Pay': {
+          active: 'border-sky-500 bg-sky-50 text-sky-700 shadow-sm',
+          inactive: 'border-slate-200 text-slate-600 hover:border-sky-300 hover:bg-sky-50/40'
+        },
+        'GCash/QR': {
+          active: 'border-sky-500 bg-sky-50 text-sky-700 shadow-sm',
+          inactive: 'border-slate-200 text-slate-600 hover:border-sky-300 hover:bg-sky-50/40'
+        },
+        'Card': {
+          active: 'border-violet-500 bg-violet-50 text-violet-700 shadow-sm',
+          inactive: 'border-slate-200 text-slate-600 hover:border-violet-300 hover:bg-violet-50/40'
+        },
+        'Credit (utang)': {
+          active: 'border-amber-500 bg-amber-50 text-amber-700 shadow-sm',
+          inactive: 'border-slate-200 text-slate-600 hover:border-amber-300 hover:bg-amber-50/40'
+        }
+      };
       document.querySelectorAll('.pay-method-btn').forEach(btn => {
-        const active = btn.textContent.trim().startsWith(method.split(' ')[0]);
-        btn.className = `pay-method-btn py-2.5 rounded-xl border-2 text-xs font-bold flex flex-col items-center gap-1 transition ${active ? (isCredit ? 'border-amber-500 bg-amber-50 text-amber-700' : 'border-indigo-600 bg-indigo-50 text-indigo-700') : 'border-slate-200 text-slate-600 hover:border-slate-300'}`;
+        const label = btn.textContent.trim();
+        const key = label.startsWith('Credit') ? 'Credit (utang)' : label;
+        const active = (method === 'GCash/QR' && key === 'E-Pay') || key === method || label.startsWith(method.split(' ')[0]);
+        const st = styles[key] || styles['Cash'];
+        btn.className = `pay-method-btn py-2.5 rounded-xl border-2 text-xs font-bold flex flex-col items-center gap-1 transition ${active ? st.active : st.inactive}`;
       });
       document.getElementById('cashTenderedSection').classList.toggle('hidden', method !== 'Cash');
       document.getElementById('creditCustomerSection').classList.toggle('hidden', !isCredit);
@@ -2422,18 +2671,19 @@
     }
 
     function showReceipt(sale) {
+      currentReceiptSale = sale;
       const d = new Date(sale.timestamp);
       const isCredit = sale.paymentMethod === 'Credit (utang)' || sale.paymentMethod === 'Store Credit';
       document.getElementById('receiptPrintArea').innerHTML = `
         <div class="text-center border-b border-dashed border-slate-300 pb-3 mb-3">
-          <h2 class="font-bold text-base text-slate-900">${settings.storeName}</h2>
+          <h2 class="font-bold text-base text-slate-900">${escapeHTML(settings.storeName)}</h2>
           <p class="text-[11px] text-slate-500">Official POS Receipt (Offline)</p>
           <p class="mt-1">${d.toLocaleDateString()} ${d.toLocaleTimeString()}</p>
-          <p class="font-bold">Ref: ${sale.id}</p>
-          ${isCredit && sale.customerName ? `<p class="font-bold text-amber-700 mt-0.5">Customer: ${sale.customerName}</p>` : ''}
+          <p class="font-bold">Ref: ${escapeHTML(sale.id)}</p>
+          ${isCredit && sale.customerName ? `<p class="font-bold text-amber-700 mt-0.5">Customer: ${escapeHTML(sale.customerName)}</p>` : ''}
         </div>
         <div class="space-y-1.5 border-b border-dashed border-slate-300 pb-3 mb-3">
-          ${(sale.items || []).map(i => `<div class="flex justify-between gap-2"><div class="min-w-0"><p class="truncate font-semibold">${i.name}</p><p class="text-[10px] text-slate-500">${i.pricingType === 'load' ? `Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)}` : `${fmtQty(i.qty)} ${i.unit || 'pcs'} × ${fmtPHP(i.price)}`}</p></div><span class="font-semibold shrink-0">${fmtPHP(i.price * i.qty)}</span></div>`).join('')}
+          ${(sale.items || []).map(i => `<div class="flex justify-between gap-2"><div class="min-w-0"><p class="truncate font-semibold">${escapeHTML(i.name)}</p><p class="text-[10px] text-slate-500">${i.pricingType === 'load' ? `Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)}` : `${fmtQty(i.qty)} ${escapeHTML(i.unit || 'pcs')} × ${fmtPHP(i.price)}`}</p></div><span class="font-semibold shrink-0">${fmtPHP(i.price * i.qty)}</span></div>`).join('')}
         </div>
         <div class="space-y-1 border-b border-dashed border-slate-300 pb-3 mb-3">
           <div class="flex justify-between"><span>Subtotal</span><span>${fmtPHP(sale.subtotal)}</span></div>
@@ -2441,7 +2691,7 @@
           <div class="flex justify-between font-bold text-sm pt-1"><span>TOTAL</span><span>${fmtPHP(sale.total)}</span></div>
         </div>
         <div class="space-y-1 text-[11px]">
-          <div class="flex justify-between"><span>Method</span><span class="font-semibold">${sale.paymentMethod}${isCredit ? (sale.isPaid ? ' (Paid)' : ' (Unpaid)') : ''}</span></div>
+          <div class="flex justify-between"><span>Method</span><span class="font-semibold">${escapeHTML(sale.paymentMethod)}${isCredit ? (sale.isPaid ? ' (Paid)' : ' (Unpaid)') : ''}</span></div>
           ${isCredit ? '' : `<div class="flex justify-between"><span>Tendered</span><span>${fmtPHP(sale.tendered)}</span></div><div class="flex justify-between font-bold"><span>Change</span><span>${fmtPHP(sale.change)}</span></div>`}
         </div>
         <p class="text-center text-[10px] text-slate-400 mt-4">Thank you for your purchase!</p>`;
@@ -2450,10 +2700,502 @@
       modal.classList.add('flex');
     }
 
+    function copyReceiptSummary() {
+      const sale = currentReceiptSale;
+      if (!sale) return;
+      const d = new Date(sale.timestamp);
+      const isCredit = sale.paymentMethod === 'Credit (utang)' || sale.paymentMethod === 'Store Credit';
+      const lines = [
+        `${settings.storeName || 'SariPOS'}`,
+        `Ref: ${sale.id}`,
+        `Date: ${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+        `Payment: ${sale.paymentMethod}${isCredit ? (sale.isPaid ? ' (Paid)' : ' (Unpaid)') : ''}`
+      ];
+      if (isCredit && sale.customerName) lines.push(`Customer: ${sale.customerName}`);
+      lines.push('---------------------------');
+      (sale.items || []).forEach(i => {
+        const lineTotal = fmtPHP(i.price * i.qty);
+        if (i.pricingType === 'load') {
+          lines.push(`- ${i.name} — ${lineTotal} (Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)})`);
+        } else {
+          lines.push(`- ${i.name} x${fmtQty(i.qty)} ${i.unit || 'pcs'} — ${lineTotal}`);
+        }
+      });
+      lines.push('---------------------------');
+      lines.push(`Subtotal: ${fmtPHP(sale.subtotal)}`);
+      if (sale.discount > 0) lines.push(`Discount: -${fmtPHP(sale.discount)}`);
+      lines.push(`TOTAL: ${fmtPHP(sale.total)}`);
+      if (!isCredit) {
+        lines.push(`Tendered: ${fmtPHP(sale.tendered)}`);
+        lines.push(`Change: ${fmtPHP(sale.change)}`);
+      }
+      lines.push('Thank you for your purchase!');
+      const tmp = document.createElement('textarea');
+      tmp.value = lines.join('\n');
+      document.body.appendChild(tmp);
+      tmp.select();
+      try {
+        document.execCommand('copy');
+        showToast('Receipt summary copied!');
+      } catch (e) {
+        showToast('Could not copy receipt summary.', 'error');
+      }
+      tmp.remove();
+    }
+
+    function downloadReceiptImage() {
+      const sale = currentReceiptSale;
+      if (!sale) return;
+      const d = new Date(sale.timestamp);
+      const isCredit = sale.paymentMethod === 'Credit (utang)' || sale.paymentMethod === 'Store Credit';
+      const items = Array.isArray(sale.items) ? sale.items : [];
+      const w = 440;
+      const pad = 28;
+      const lineH = 22;
+      let estH = 295 + items.length * 42 + (isCredit && sale.customerName ? 20 : 0) + (sale.discount > 0 ? 22 : 0) + (isCredit ? 0 : 44);
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = Math.max(380, estH);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      let y = 38;
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 20px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(settings.storeName || 'SariPOS', w / 2, y);
+      y += 22;
+      ctx.fillStyle = '#64748b';
+      ctx.font = '12px monospace';
+      ctx.fillText('Official POS Receipt (Offline)', w / 2, y);
+      y += 18;
+      ctx.fillStyle = '#334155';
+      ctx.fillText(`${d.toLocaleDateString()} ${d.toLocaleTimeString()}`, w / 2, y);
+      y += 18;
+      ctx.font = 'bold 13px monospace';
+      ctx.fillText(`Ref: ${sale.id}`, w / 2, y);
+      if (isCredit && sale.customerName) {
+        y += 18;
+        ctx.fillStyle = '#b45309';
+        ctx.fillText(`Customer: ${sale.customerName}`, w / 2, y);
+      }
+
+      const drawDashed = (yy) => {
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(pad, yy);
+        ctx.lineTo(w - pad, yy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      };
+
+      y += 16;
+      drawDashed(y);
+      y += 24;
+
+      items.forEach(i => {
+        const lineTotal = fmtPHP(i.price * i.qty);
+        const name = String(i.name || '').slice(0, 30);
+        const sub = i.pricingType === 'load'
+          ? `Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)}`
+          : `${fmtQty(i.qty)} ${i.unit || 'pcs'} x ${fmtPHP(i.price)}`;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 13px monospace';
+        ctx.fillText(name, pad, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(lineTotal, w - pad, y);
+        y += 16;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#64748b';
+        ctx.font = '11px monospace';
+        ctx.fillText(sub, pad, y);
+        y += 24;
+      });
+
+      drawDashed(y);
+      y += 22;
+
+      const drawRow = (label, val, bold = false, color = '#1e293b') => {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = color;
+        ctx.font = `${bold ? 'bold 15px' : '13px'} monospace`;
+        ctx.fillText(label, pad, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(val, w - pad, y);
+        y += lineH;
+      };
+
+      drawRow('Subtotal', fmtPHP(sale.subtotal));
+      if (sale.discount > 0) drawRow('Discount', `-${fmtPHP(sale.discount)}`, false, '#e11d48');
+      y += 4;
+      drawRow('TOTAL', fmtPHP(sale.total), true, '#0f172a');
+      drawDashed(y - 6);
+      y += 16;
+      drawRow('Method', `${sale.paymentMethod}${isCredit ? (sale.isPaid ? ' (Paid)' : ' (Unpaid)') : ''}`);
+      if (!isCredit) {
+        drawRow('Tendered', fmtPHP(sale.tendered));
+        drawRow('Change', fmtPHP(sale.change), true, '#0f172a');
+      }
+
+      y += 14;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '11px monospace';
+      ctx.fillText('Thank you for your purchase!', w / 2, y);
+
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = `receipt_${sale.id}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast('Receipt image saved!');
+    }
+
+    function getLowStockItems() {
+      return products.filter(p => (p.pricingType === 'load' ? getLoadTotalStock(p) : p.stock) <= p.threshold);
+    }
+
+    function openRestockModal() {
+      const lowItems = getLowStockItems();
+      const d = new Date();
+      const area = document.getElementById('restockPrintArea');
+      if (!area) return;
+      area.innerHTML = `
+        <div class="text-center border-b border-dashed border-slate-300 pb-3 mb-3">
+          <h2 class="font-bold text-base text-slate-900">${escapeHTML(settings.storeName || 'SariPOS')}</h2>
+          <p class="text-[11px] text-slate-500">Low-Stock Restock List</p>
+          <p class="mt-1">${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+          <p class="font-bold mt-0.5 text-amber-700">${lowItems.length} Item(s) to Restock</p>
+        </div>
+        ${lowItems.length === 0
+          ? `<div class="text-center py-6 text-slate-400">All products are sufficiently stocked!</div>`
+          : `<div class="space-y-2 border-b border-dashed border-slate-300 pb-3 mb-3">
+              ${lowItems.map(p => {
+                const isLoad = p.pricingType === 'load';
+                const stockVal = isLoad ? getLoadTotalStock(p) : p.stock;
+                const unit = isLoad ? 'PHP' : getUnitLabel(p);
+                const curStr = isLoad ? fmtPHP(stockVal) : `${fmtQty(stockVal)} ${unit}`;
+                const thrStr = isLoad ? fmtPHP(p.threshold) : `${fmtQty(p.threshold)} ${unit}`;
+                return `
+                  <div class="flex justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="font-semibold truncate">${escapeHTML(p.name)}</p>
+                      <p class="text-[10px] text-slate-500">${escapeHTML(p.sku || 'NO-SKU')} · Alert ≤ ${escapeHTML(thrStr)}</p>
+                    </div>
+                    <span class="font-bold text-rose-600 shrink-0">${escapeHTML(curStr)}</span>
+                  </div>`;
+              }).join('')}
+            </div>`
+        }
+        <p class="text-center text-[10px] text-slate-400 mt-3">Generated by SariPOS (Offline)</p>`;
+      const modal = document.getElementById('restockModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeRestockModal() {
+      const modal = document.getElementById('restockModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function copyRestockList() {
+      const lowItems = getLowStockItems();
+      if (lowItems.length === 0) return showToast('No low-stock items to copy!');
+      const lines = [
+        `${settings.storeName || 'SariPOS'} — Restock List`,
+        `Date: ${new Date().toLocaleDateString()}`,
+        `Items to Restock: ${lowItems.length}`,
+        '---------------------------'
+      ];
+      lowItems.forEach(p => {
+        const isLoad = p.pricingType === 'load';
+        const stockVal = isLoad ? getLoadTotalStock(p) : p.stock;
+        const unit = isLoad ? 'PHP' : getUnitLabel(p);
+        const curStr = isLoad ? fmtPHP(stockVal) : `${fmtQty(stockVal)} ${unit}`;
+        const thrStr = isLoad ? fmtPHP(p.threshold) : `${fmtQty(p.threshold)} ${unit}`;
+        lines.push(`- ${p.name} (${p.sku || 'NO-SKU'}) — Stock: ${curStr} (Alert ≤ ${thrStr})`);
+      });
+      lines.push('---------------------------');
+      const tmp = document.createElement('textarea');
+      tmp.value = lines.join('\n');
+      document.body.appendChild(tmp);
+      tmp.select();
+      try {
+        document.execCommand('copy');
+        showToast('Restock list copied!');
+      } catch (e) {
+        showToast('Could not copy restock list.', 'error');
+      }
+      tmp.remove();
+    }
+
+    function downloadRestockImage() {
+      const lowItems = getLowStockItems();
+      const d = new Date();
+      const w = 440;
+      const pad = 28;
+      const estH = 190 + Math.max(1, lowItems.length) * 42;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = Math.max(300, estH);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      let y = 38;
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 20px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(settings.storeName || 'SariPOS', w / 2, y);
+      y += 22;
+      ctx.fillStyle = '#64748b';
+      ctx.font = '12px monospace';
+      ctx.fillText('Low-Stock Restock List', w / 2, y);
+      y += 18;
+      ctx.fillStyle = '#334155';
+      ctx.fillText(`${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, w / 2, y);
+      y += 18;
+      ctx.fillStyle = '#b45309';
+      ctx.font = 'bold 13px monospace';
+      ctx.fillText(`${lowItems.length} Item(s) to Restock`, w / 2, y);
+
+      const drawDashed = (yy) => {
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(pad, yy);
+        ctx.lineTo(w - pad, yy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      };
+
+      y += 16;
+      drawDashed(y);
+      y += 24;
+
+      if (lowItems.length === 0) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '13px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('All products sufficiently stocked!', w / 2, y + 10);
+        y += 40;
+      } else {
+        lowItems.forEach(p => {
+          const isLoad = p.pricingType === 'load';
+          const stockVal = isLoad ? getLoadTotalStock(p) : p.stock;
+          const unit = isLoad ? 'PHP' : getUnitLabel(p);
+          const curStr = isLoad ? fmtPHP(stockVal) : `${fmtQty(stockVal)} ${unit}`;
+          const thrStr = isLoad ? fmtPHP(p.threshold) : `${fmtQty(p.threshold)} ${unit}`;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 13px monospace';
+          ctx.fillText(String(p.name || '').slice(0, 30), pad, y);
+          ctx.textAlign = 'right';
+          ctx.fillStyle = '#e11d48';
+          ctx.fillText(curStr, w - pad, y);
+          y += 16;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#64748b';
+          ctx.font = '11px monospace';
+          ctx.fillText(`${p.sku || 'NO-SKU'} · Alert ≤ ${thrStr}`, pad, y);
+          y += 24;
+        });
+      }
+
+      drawDashed(y);
+      y += 22;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '11px monospace';
+      ctx.fillText('Generated by SariPOS (Offline)', w / 2, y);
+
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = `saripos_restock_${d.toISOString().slice(0, 10)}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast('Restock list image saved!');
+    }
+
+    function printRestockList() {
+      document.body.classList.add('printing-restock');
+      window.print();
+      setTimeout(() => document.body.classList.remove('printing-restock'), 300);
+    }
+
+    function copyReceiptSummary() {
+      const sale = currentReceiptSale;
+      if (!sale) return;
+      const d = new Date(sale.timestamp);
+      const isCredit = sale.paymentMethod === 'Credit (utang)' || sale.paymentMethod === 'Store Credit';
+      const lines = [
+        `🧾 ${settings.storeName || 'SariPOS'}`,
+        `Ref: ${sale.id}`,
+        `Date: ${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+        `Payment: ${formatPaymentMethodLabel(sale.paymentMethod)}${isCredit ? (sale.isPaid ? ' (Paid)' : ' (Unpaid)') : ''}`
+      ];
+      if (isCredit && sale.customerName) lines.push(`Customer: ${sale.customerName}`);
+      lines.push('----------------------');
+      (sale.items || []).forEach(i => {
+        const lineTotal = fmtPHP(i.price * i.qty);
+        if (i.pricingType === 'load') {
+          lines.push(`• ${i.name} — ${lineTotal} (Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)})`);
+        } else {
+          lines.push(`• ${i.name} × ${fmtQty(i.qty)} ${i.unit || 'pcs'} — ${lineTotal}`);
+        }
+      });
+      lines.push('----------------------');
+      lines.push(`Subtotal: ${fmtPHP(sale.subtotal)}`);
+      if (sale.discount > 0) lines.push(`Discount: -${fmtPHP(sale.discount)}`);
+      lines.push(`TOTAL: ${fmtPHP(sale.total)}`);
+      if (!isCredit) {
+        lines.push(`Tendered: ${fmtPHP(sale.tendered)}`);
+        lines.push(`Change: ${fmtPHP(sale.change)}`);
+      }
+      lines.push('Thank you for your purchase!');
+      const text = lines.join('\n');
+      const tmp = document.createElement('textarea');
+      tmp.value = text;
+      document.body.appendChild(tmp);
+      tmp.select();
+      try { document.execCommand('copy'); showToast('Receipt summary copied!'); } catch (e) { showToast('Could not copy receipt summary.', 'error'); }
+      tmp.remove();
+    }
+
     function closeReceiptModal() {
       const modal = document.getElementById('receiptModal');
       modal.classList.add('hidden');
       modal.classList.remove('flex');
+    }
+
+    function saveReceiptImage(sale) {
+      const s = sale || window.currentReceiptSale;
+      if (!s) return;
+      const d = new Date(s.timestamp);
+      const isCredit = s.paymentMethod === 'Credit (utang)' || s.paymentMethod === 'Store Credit';
+      const items = Array.isArray(s.items) ? s.items : [];
+
+      const width = 420;
+      const padX = 24;
+      const lineH = 20;
+      const headerLines = 4 + (isCredit && s.customerName ? 1 : 0);
+      const itemLines = items.length * 2;
+      const totalsLines = 3 + (s.discount > 0 ? 1 : 0);
+      const methodLines = isCredit ? 1 : 3;
+      const footerH = 44;
+      const height = 40 + (headerLines + itemLines + totalsLines + methodLines) * lineH + 56 + footerH;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+
+      // Background
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+
+      let y = 32;
+      const drawDashed = () => {
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.beginPath();
+        ctx.moveTo(padX, y);
+        ctx.lineTo(width - padX, y);
+        ctx.stroke();
+        ctx.restore();
+        y += 18;
+      };
+
+      // Header
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 17px monospace';
+      ctx.fillText(settings.storeName || 'My Sari-Sari Store', width / 2, y);
+      y += 18;
+      ctx.fillStyle = '#64748b';
+      ctx.font = '11px monospace';
+      ctx.fillText('Official POS Receipt (Offline)', width / 2, y);
+      y += 18;
+      ctx.fillStyle = '#334155';
+      ctx.font = '12px monospace';
+      ctx.fillText(`${d.toLocaleDateString()} ${d.toLocaleTimeString()}`, width / 2, y);
+      y += 18;
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText(`Ref: ${s.id}`, width / 2, y);
+      y += 18;
+      if (isCredit && s.customerName) {
+        ctx.fillStyle = '#b45309';
+        ctx.fillText(`Customer: ${s.customerName}`, width / 2, y);
+        y += 18;
+      }
+      y += 6;
+      drawDashed();
+
+      // Items
+      items.forEach(i => {
+        const sub = i.pricingType === 'load'
+          ? `Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)}`
+          : `${fmtQty(i.qty)} ${i.unit || 'pcs'} x ${fmtPHP(i.price)}`;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 12px monospace';
+        ctx.fillText(String(i.name || '').slice(0, 28), padX, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(fmtPHP(i.price * i.qty), width - padX, y);
+        y += 16;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#64748b';
+        ctx.font = '10px monospace';
+        ctx.fillText(sub, padX, y);
+        y += 20;
+      });
+      y += 2;
+      drawDashed();
+
+      // Totals
+      const row = (label, val, bold = false, color = '#1e293b') => {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = color;
+        ctx.font = `${bold ? 'bold 14px' : '12px'} monospace`;
+        ctx.fillText(label, padX, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(val, width - padX, y);
+        y += bold ? 22 : 18;
+      };
+      row('Subtotal', fmtPHP(s.subtotal));
+      if (s.discount > 0) row('Discount', `-${fmtPHP(s.discount)}`, false, '#e11d48');
+      row('TOTAL', fmtPHP(s.total), true, '#0f172a');
+      y += 2;
+      drawDashed();
+
+      // Payment method
+      const methodLabel = `${s.paymentMethod}${isCredit ? (s.isPaid ? ' (Paid)' : ' (Unpaid)') : ''}`;
+      row('Method', methodLabel, false, '#334155');
+      if (!isCredit) {
+        row('Tendered', fmtPHP(s.tendered), false, '#334155');
+        row('Change', fmtPHP(s.change), true, '#0f172a');
+      }
+
+      // Centered footer message matching receipt modal styling
+      y += 20;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '11px monospace';
+      ctx.fillText('Thank you for your purchase!', width / 2, y);
+
+      const link = document.createElement('a');
+      link.download = `receipt_${s.id || Date.now()}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
     }
 
     function renderInventory() {
@@ -2486,13 +3228,13 @@
         const isLow = stockVal <= p.threshold;
         return `
           <tr class="hover:bg-slate-50 transition">
-            <td class="px-4 py-3 font-mono text-xs text-slate-500">${p.sku}</td>
+            <td class="px-4 py-3 font-mono text-xs text-slate-500">${escapeHTML(p.sku)}</td>
             <td class="px-4 py-3 font-bold text-slate-800">${formatProductNameHTML(p)}</td>
-            <td class="px-4 py-3"><span class="text-xs font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">${p.category}</span></td>
+            <td class="px-4 py-3"><span class="text-xs font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full">${escapeHTML(p.category)}</span></td>
             <td class="px-4 py-3 text-right text-slate-600">${isLoad ? '1:1 PHP' : fmtPHP(p.cost)}</td>
             <td class="px-4 py-3 text-right font-bold text-indigo-600">${formatPriceBadge(p)}</td>
             <td class="px-4 py-3 text-right text-xs font-bold text-emerald-600">${margin}</td>
-            <td class="px-4 py-3 text-center"><span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${isLow ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'}">${isLoad ? fmtPHP(stockVal) : `${fmtQty(stockVal)} ${unit}`}</span></td>
+            <td class="px-4 py-3 text-center"><span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${isLow ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'}">${isLoad ? fmtPHP(stockVal) : `${fmtQty(stockVal)} ${escapeHTML(unit)}`}</span></td>
             <td class="px-4 py-3 text-right">
               <div class="inline-flex items-center gap-1">
                 <button onclick="openStockModal('${p.id}')" title="${isLoad ? 'Update Wallet Balance' : 'Update Stock'}" class="w-8 h-8 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-600 inline-flex items-center justify-center"><i class="fa-solid ${isLoad ? 'fa-wallet' : 'fa-boxes-stacked'} text-xs"></i></button>
@@ -2510,8 +3252,8 @@
         return `
           <div class="p-4 space-y-2">
             <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0"><p class="font-bold text-slate-900 text-sm truncate">${formatProductNameHTML(p)}</p><p class="text-[11px] text-slate-500 font-mono">${p.sku} · ${p.category}</p></div>
-              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${isLow ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'}">${isLoad ? fmtPHP(stockVal) : `${fmtQty(stockVal)} ${unit}`}</span>
+              <div class="min-w-0"><p class="font-bold text-slate-900 text-sm truncate">${formatProductNameHTML(p)}</p><p class="text-[11px] text-slate-500 font-mono">${escapeHTML(p.sku)} · ${escapeHTML(p.category)}</p></div>
+              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${isLow ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'}">${isLoad ? fmtPHP(stockVal) : `${fmtQty(stockVal)} ${escapeHTML(unit)}`}</span>
             </div>
             <div class="flex items-center justify-between text-xs pt-1">
               <span class="font-extrabold text-indigo-600">${formatPriceBadge(p)}</span>
@@ -2566,7 +3308,7 @@
       const list = document.getElementById('loadNetworksList');
       const row = document.createElement('div');
       row.className = 'load-network-row flex items-center gap-1.5';
-      row.innerHTML = `<i class="fa-solid fa-signal text-[10px] text-indigo-400 shrink-0 ml-1"></i><input type="text" placeholder="e.g., Globe" value="${String(networkName).replace(/"/g, '&quot;')}" oninput="autofillLoadProductName()" class="load-net-name flex-1 min-w-0 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" /><button type="button" onclick="this.parentElement.remove(); autofillLoadProductName();" class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center shrink-0"><i class="fa-solid fa-xmark text-xs"></i></button>`;
+      row.innerHTML = `<i class="fa-solid fa-signal text-[10px] text-indigo-400 shrink-0 ml-1"></i><input type="text" placeholder="e.g., Globe" value="${escapeHTML(networkName)}" oninput="autofillLoadProductName()" class="load-net-name flex-1 min-w-0 px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" /><button type="button" onclick="this.parentElement.remove(); autofillLoadProductName();" class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center shrink-0"><i class="fa-solid fa-xmark text-xs"></i></button>`;
       list.appendChild(row);
       autofillLoadProductName();
     }
@@ -2626,7 +3368,6 @@
               String(p.name ?? '').trim().toLowerCase() === searchLower
             )
           : null;
-
         document.getElementById('prodId').value = '';
         document.getElementById('productModalTitle').textContent = 'Add Product';
         if (existingMatch) {
@@ -2653,11 +3394,8 @@
           document.getElementById('prodUnit').value = 'pcs';
           document.getElementById('prodBundleQty').value = 3;
           if (searchRaw) {
-            if (invSearchFromScan) {
-              document.getElementById('prodSku').value = searchRaw;
-            } else {
-              document.getElementById('prodName').value = searchRaw;
-            }
+            if (invSearchFromScan) document.getElementById('prodSku').value = searchRaw;
+            else document.getElementById('prodName').value = searchRaw;
           }
         }
       }
@@ -2869,11 +3607,7 @@
     }
 
     function openMonthPickerModal() {
-      if (salesCustomMonth) {
-        monthPickerYear = Number(salesCustomMonth.split('-')[0]) || new Date().getFullYear();
-      } else {
-        monthPickerYear = new Date().getFullYear();
-      }
+      monthPickerYear = salesCustomMonth ? (Number(salesCustomMonth.split('-')[0]) || new Date().getFullYear()) : new Date().getFullYear();
       renderMonthPickerGrid();
       const modal = document.getElementById('monthPickerModal');
       modal.classList.remove('hidden');
@@ -2912,10 +3646,7 @@
     }
 
     function setSalesCustomMonth(ym) {
-      if (!ym) {
-        setSalesDateFilter('all');
-        return;
-      }
+      if (!ym) { setSalesDateFilter('all'); return; }
       salesCustomMonth = ym;
       salesDateFilter = 'custom';
       ['today', 'week', 'month', 'all'].forEach(key => {
@@ -3008,11 +3739,19 @@
       document.getElementById('salesCreditStat').textContent = fmtPHP(customers.reduce((s, c) => s + c.balance, 0));
       document.getElementById('creditCustomerCount').innerHTML = `${customers.filter(c => c.balance > 0).length}<span class="hidden sm:inline"> Unpaid</span>`;
 
+      const creditSearchQ = (document.getElementById('creditLedgerSearch')?.value || '').trim().toLowerCase();
+      const visibleCustomers = creditSearchQ
+        ? customers.filter(c =>
+            c.name.toLowerCase().includes(creditSearchQ) ||
+            c.transactions.some(t => String(t.id ?? '').toLowerCase().includes(creditSearchQ) || (t.items || []).some(i => String(i.name ?? '').toLowerCase().includes(creditSearchQ)))
+          )
+        : customers;
+
       const ledgerEl = document.getElementById('creditLedgerContainer');
-      if (customers.length === 0) {
-        ledgerEl.innerHTML = `<div class="p-10 text-center text-slate-400 text-sm">No Credit (utang) purchases yet.</div>`;
+      if (visibleCustomers.length === 0) {
+        ledgerEl.innerHTML = `<div class="p-10 text-center text-slate-400 text-sm">No Credit (utang) purchases found.</div>`;
       } else {
-        ledgerEl.innerHTML = customers.map((c, cIdx) => {
+        ledgerEl.innerHTML = visibleCustomers.map((c, cIdx) => {
           const personCollapseId = `credit-person-${cIdx}`;
           const safeName = c.name.replace(/'/g, "\\'");
           const isExpanded = expandedCreditCustomers.has(c.name);
@@ -3028,7 +3767,7 @@
                   <i id="icon-${personCollapseId}" class="fa-solid fa-chevron-down text-xs text-slate-400 transition-transform ${isExpanded ? 'rotate-180' : ''}"></i>
                   <div class="min-w-0">
                     <div class="flex items-center gap-2 flex-wrap">
-                      <span class="font-bold text-slate-900 text-sm">${c.name}</span>
+                      <span class="font-bold text-slate-900 text-sm">${escapeHTML(c.name)}</span>
                       ${c.balance > 0
                         ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">${c.unpaidCount} Unpaid</span>`
                         : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Settled</span>`}
@@ -3047,7 +3786,6 @@
                   ` : ''}
                 </div>
               </div>
-
               <div id="${personCollapseId}" class="${isExpanded ? '' : 'hidden '}pl-4 border-l-2 border-amber-200">
                 <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
                   <div class="overflow-x-auto">
@@ -3071,7 +3809,7 @@
                             return `
                               <tr class="bg-emerald-50/40">
                                 <td class="px-3 py-2 text-slate-600 whitespace-nowrap">${dateStr}</td>
-                                <td class="px-3 py-2 font-mono font-bold text-emerald-800">${p.id}</td>
+                                <td class="px-3 py-2 font-mono font-bold text-emerald-800">${escapeHTML(p.id)}</td>
                                 <td class="px-3 py-2 font-bold text-emerald-700">Payment</td>
                                 <td class="px-3 py-2"><span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Received</span></td>
                                 <td class="px-3 py-2 text-right font-extrabold text-emerald-600 whitespace-nowrap">+${fmtPHP(p.total)}</td>
@@ -3090,7 +3828,7 @@
                               <td class="px-3 py-2 text-slate-600 whitespace-nowrap">
                                 <i id="icon-${txCollapseId}" class="fa-solid fa-chevron-down text-[10px] text-slate-400 mr-1.5 transition-transform"></i>${dateStr}
                               </td>
-                              <td class="px-3 py-2 font-mono font-bold text-slate-800">${tx.id}</td>
+                              <td class="px-3 py-2 font-mono font-bold text-slate-800">${escapeHTML(tx.id)}</td>
                               <td class="px-3 py-2 font-semibold text-amber-800">Credit</td>
                               <td class="px-3 py-2">
                                 <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${tx.isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">
@@ -3110,7 +3848,7 @@
                                 <ul class="space-y-1 list-disc pl-4 text-slate-600">
                                   ${(tx.items || []).map(item => `
                                     <li class="flex justify-between gap-2 text-[11px]">
-                                      <span class="truncate">${item.name} <span class="text-slate-400">(${fmtQty(item.qty)} ${item.unit || 'pcs'})</span></span>
+                                      <span class="truncate">${escapeHTML(item.name)} <span class="text-slate-400">(${fmtQty(item.qty)} ${escapeHTML(item.unit || 'pcs')})</span></span>
                                       <span class="font-semibold text-slate-800 shrink-0">${fmtPHP(item.price * item.qty)}</span>
                                     </li>
                                   `).join('')}
@@ -3127,21 +3865,27 @@
         }).join('');
       }
 
+      const logSearchQ = (document.getElementById('salesLogSearch')?.value || '').trim().toLowerCase();
+      const visibleSales = logSearchQ
+        ? filteredSales.filter(s =>
+            String(s.id ?? '').toLowerCase().includes(logSearchQ) ||
+            String(s.customerName ?? '').toLowerCase().includes(logSearchQ) ||
+            String(formatPaymentMethodLabel(s.paymentMethod)).toLowerCase().includes(logSearchQ) ||
+            (s.items || []).some(i => String(i.name ?? '').toLowerCase().includes(logSearchQ))
+          )
+        : filteredSales;
+
       const container = document.getElementById('salesListContainer');
-      if (filteredSales.length === 0) {
+      if (visibleSales.length === 0) {
         container.innerHTML = `<div class="p-10 text-center text-slate-400 text-sm">No sales recorded yet.</div>`;
         return;
       }
       const monthGroups = [];
       const monthGroupMap = {};
-      filteredSales.forEach(s => {
+      visibleSales.forEach(s => {
         const d = new Date(s.timestamp);
-        const label = isNaN(d.getTime())
-          ? 'Unknown Date'
-          : d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-        const key = isNaN(d.getTime())
-          ? 'unknown'
-          : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        const label = isNaN(d.getTime()) ? 'Unknown Date' : d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+        const key = isNaN(d.getTime()) ? 'unknown' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
         if (!monthGroupMap[key]) {
           monthGroupMap[key] = { key, label, items: [], totalNet: 0 };
           monthGroups.push(monthGroupMap[key]);
@@ -3164,7 +3908,7 @@
               class="w-full px-4 py-2.5 bg-slate-100/90 hover:bg-slate-200/70 border-y border-slate-200/80 flex items-center justify-between gap-2 text-left transition sticky top-0 z-10">
               <div class="flex items-center gap-2 min-w-0">
                 <i id="icon-${groupId}" class="fa-solid fa-chevron-down text-[11px] text-slate-500 transition-transform"></i>
-                <span class="font-extrabold text-xs sm:text-sm text-slate-800 truncate">${grp.label}</span>
+                <span class="font-extrabold text-xs sm:text-sm text-slate-800 truncate">${escapeHTML(grp.label)}</span>
                 <span class="text-[10px] font-bold bg-white text-slate-600 px-2 py-0.5 rounded-full border border-slate-200 shrink-0">${grp.items.length}</span>
               </div>
               <span class="text-xs font-extrabold ${totalClass} shrink-0">${totalStr}</span>
@@ -3177,14 +3921,14 @@
                 const amountClass = isPay ? 'text-emerald-600' : (isCredit && !s.isPaid ? 'text-rose-600' : 'text-slate-900');
                 const amountText = isPay ? `+${fmtPHP(s.total)}` : (isCredit && !s.isPaid ? `-${fmtPHP(s.total)}` : fmtPHP(s.total));
                 const badgeClass = isPay ? 'bg-emerald-100 text-emerald-700' : (isCredit ? (s.isPaid ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-100 text-rose-700') : 'bg-indigo-50 text-indigo-700');
-                const badgeLabel = isPay ? 'Credit Payment' : `${s.paymentMethod}${isCredit ? (s.isPaid ? ' · Paid' : ' · Unpaid') : ''}`;
+                const badgeLabel = isPay ? 'Credit Payment' : `${formatPaymentMethodLabel(s.paymentMethod)}${isCredit ? (s.isPaid ? ' · Paid' : ' · Unpaid') : ''}`;
                 return `
                 <div class="p-4 flex items-center justify-between gap-3 hover:bg-slate-50 transition">
                   <div class="min-w-0">
                     <div class="flex items-center gap-2 flex-wrap">
-                      <span class="font-bold text-slate-900 text-sm">${s.id}</span>
-                      <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeClass}">${badgeLabel}</span>
-                      ${s.customerName ? `<span class="text-[11px] font-semibold text-slate-600"><i class="fa-solid fa-user mr-1 text-slate-400"></i>${s.customerName}</span>` : ''}
+                      <span class="font-bold text-slate-900 text-sm">${escapeHTML(s.id)}</span>
+                      <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeClass}">${escapeHTML(badgeLabel)}</span>
+                      ${s.customerName ? `<span class="text-[11px] font-semibold text-slate-600"><i class="fa-solid fa-user mr-1 text-slate-400"></i>${escapeHTML(s.customerName)}</span>` : ''}
                     </div>
                     <p class="text-xs text-slate-500 mt-0.5">${new Date(s.timestamp).toLocaleString()}</p>
                   </div>
@@ -3255,6 +3999,27 @@
       showConfirm('Mark Balance as Paid?', `Mark all unpaid Credit for "${customerName}" (${fmtPHP(balance)}) as paid?`, () => recordCreditPayment(customerName, balance, true));
     }
 
+    function closeEditCustomerModal() {
+      const modal = document.getElementById('editCustomerModal');
+      if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+      activeEditCustomerOldName = null;
+    }
+
+    function confirmEditCustomerName() {
+      const newName = (document.getElementById('editCustomerNewName')?.value || '').trim();
+      if (!newName || !activeEditCustomerOldName) return;
+      sales.forEach(tx => {
+        if ((tx.customerName || '').trim() === activeEditCustomerOldName) {
+          tx.customerName = newName;
+          sendCloudEvent('sale_upsert', { sale: tx });
+        }
+      });
+      saveSales();
+      closeEditCustomerModal();
+      renderSales();
+      showToast(`Renamed customer to "${newName}".`);
+    }
+
     function deleteTransaction(txId) {
       const tx = sales.find(x => x.id === txId);
       if (!tx) return;
@@ -3288,6 +4053,7 @@
       settings.vendorDevice = vendorDevice;
       saveSettings();
       document.getElementById('headerStoreName').textContent = name;
+      initPWAManifest();
       showToast('Store settings saved!');
     }
 
@@ -3297,6 +4063,7 @@
       updateHeaderSyncStatus();
       updateWebhookQrIconVisibility();
       updateTokenQrIconVisibility();
+      updateBackupReminderUI();
     }
 
     function getWebhookDbLabel(url) {
@@ -3314,15 +4081,15 @@
       const url = (settings.webhookUrl || '').trim();
       const pendingCount = Array.isArray(pendingSyncQueue) ? pendingSyncQueue.length : 0;
       if (lastSyncFailed && url) {
-        statusEl.className = 'text-[11px] text-rose-600 font-semibold flex items-center gap-1';
+        statusEl.className = 'text-[11px] text-rose-600 font-semibold flex items-center gap-1 hover:opacity-80 transition text-left max-w-full';
         dotEl.className = 'w-2 h-2 rounded-full bg-rose-500 inline-block shrink-0';
         textEl.textContent = `Sync Failed · ${getWebhookDbLabel(url)}${pendingCount > 0 ? ` (${pendingCount} queued)` : ''}`;
       } else if (url && settings.lastSync) {
-        statusEl.className = 'text-[11px] text-emerald-600 font-semibold flex items-center gap-1';
+        statusEl.className = 'text-[11px] text-emerald-600 font-semibold flex items-center gap-1 hover:opacity-80 transition text-left max-w-full';
         dotEl.className = 'w-2 h-2 rounded-full bg-emerald-500 inline-block shrink-0';
         textEl.textContent = `Online Ready · ${getWebhookDbLabel(url)}${pendingCount > 0 ? ` (${pendingCount} queued)` : ''}`;
       } else {
-        statusEl.className = 'text-[11px] text-emerald-600 font-semibold flex items-center gap-1';
+        statusEl.className = 'text-[11px] text-emerald-600 font-semibold flex items-center gap-1 hover:opacity-80 transition text-left max-w-full';
         dotEl.className = 'w-2 h-2 rounded-full bg-emerald-500 inline-block shrink-0';
         textEl.textContent = 'Offline Ready · LocalStorage';
       }
@@ -3458,7 +4225,6 @@
       const isPaymentEvent = (x) => x.type === 'credit_payment' || x.paymentMethod === 'Credit Payment';
       const tokenVal = (settings.webhookToken || '').trim();
       try {
-        // Pre-flight GET check so invalid Sync Token is caught before no-cors POST
         const tokenParam = tokenVal ? `&token=${encodeURIComponent(tokenVal)}` : '';
         const authRes = await fetch(`${url}?since=${encodeURIComponent(new Date().toISOString())}&deviceId=${encodeURIComponent(settings.deviceId || '')}${tokenParam}`);
         const authData = await authRes.json();
@@ -3593,7 +4359,11 @@
     }
 
     function exportFullBackupJSON() {
-      downloadFile(JSON.stringify({ exportedAt: new Date().toISOString(), settings, products, sales }, null, 2), `saripos_backup_${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
+      settings.lastBackupAt = new Date().toISOString();
+      saveSettings();
+      backupReminderDismissed = false;
+      updateBackupReminderUI();
+      downloadFile(JSON.stringify({ exportedAt: settings.lastBackupAt, settings, products, sales }, null, 2), `saripos_backup_${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
       showToast('JSON backup downloaded!');
     }
 
@@ -3770,24 +4540,16 @@
         if (code.length >= 3) {
           e.preventDefault();
           const scannerOpen = !document.getElementById('scannerModal').classList.contains('hidden');
-          if (scannerOpen) {
-            handleScanResult(code);
-          } else {
+          if (scannerOpen) handleScanResult(code);
+          else {
             const prod = products.find(p => String(p.sku ?? '').toLowerCase() === code.toLowerCase());
-            if (prod) {
-              playScanBeep();
-              addToCart(prod.id);
-              showToast(`Scanned: ${prod.name}`);
-            } else {
-              showToast(`No product found for barcode: ${code}`, 'error');
-            }
+            if (prod) { playScanBeep(); addToCart(prod.id); showToast(`Scanned: ${prod.name}`); }
+            else showToast(`No product found for barcode: ${code}`, 'error');
           }
         }
         return;
       }
-      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        hwScanBuffer += e.key;
-      }
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) hwScanBuffer += e.key;
     });
 
     window.onload = init;
@@ -3803,6 +4565,7 @@
       { id: 'editCustomerModal', close: () => closeEditCustomerModal() },
       { id: 'customPayModal', close: () => closeCustomPayModal() },
       { id: 'scannerModal', close: () => closeScannerModal() },
+      { id: 'restockModal', close: () => closeRestockModal() },
       { id: 'receiptModal', close: () => closeReceiptModal() },
       { id: 'stockModal', close: () => closeStockModal() },
       { id: 'qtyModal', close: () => closeQtyModal() },
@@ -3885,7 +4648,6 @@
         const icon = document.getElementById('pullToRefreshIcon');
         const txt = document.getElementById('pullToRefreshText');
         if (!ind || !icon || !txt) return;
-
         if (delta <= 20) {
           pulledDistance = 0;
           ind.style.opacity = '0';
@@ -3893,7 +4655,6 @@
           txt.textContent = 'Pull to refresh';
           return;
         }
-
         pulledDistance = Math.min(delta, 120);
         ind.style.opacity = '1';
         if (pulledDistance >= THRESHOLD) {
@@ -3920,10 +4681,7 @@
           if ((settings.webhookUrl || '').trim() && settings.lastSync) {
             await pullDeltaFromCloudWebhook(settings.webhookUrl.trim());
           }
-          if (navigator.onLine) {
-            window.location.reload();
-            return;
-          }
+          if (navigator.onLine) { window.location.reload(); return; }
           syncCartWithProducts();
           renderPOS(); renderInventory(); renderSales(); renderCart();
           showToast('Refreshed (offline)!');
