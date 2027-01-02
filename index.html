@@ -1,4 +1,10 @@
-<!-- Tailwind CSS (dynamic Play CDN cannot use static SRI; consider compiling locally for strict SRI) -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>SariPOS - Offline Point of Sale & Inventory</title>
+  <!-- Tailwind CSS (dynamic Play CDN cannot use static SRI; consider compiling locally for strict SRI) -->
   <script src="https://cdn.tailwindcss.com" referrerpolicy="no-referrer"></script>
   <!-- Font Awesome Icons -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
@@ -3580,82 +3586,6 @@
         if (!silent || isUnauth) {
           showToast(isUnauth ? 'Unauthorized: Invalid Sync Token.' : 'Could not fetch updates from Google Sheet.', 'error');
         }
-      }
-    }
-
-    async function executeFullPull(url) {
-      try {
-        const tokenParam = settings.webhookToken ? `&token=${encodeURIComponent(settings.webhookToken.trim())}` : '';
-        const res = await fetch(`${url}?mode=full${tokenParam}`);
-        const data = await res.json();
-        if (data.status !== 'ok') throw new Error(data.message || 'Pull failed');
-        if (Array.isArray(data.products)) products = data.products;
-        if (Array.isArray(data.customCategories)) settings.customCategories = data.customCategories;
-        const txLog = Array.isArray(data.transactionLog) ? data.transactionLog : [];
-        const crHist = Array.isArray(data.creditsHistory) ? data.creditsHistory : [];
-        sales = [...txLog, ...crHist].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-        lastSyncFailed = false;
-        settings.lastSync = data.serverTime || new Date().toISOString();
-        saveProducts(); saveSales(); saveSettings();
-        updateCategoryDatalist(); updateLastSyncBadge();
-        syncCartWithProducts();
-        renderPOS(); renderInventory(); renderSales(); renderCart();
-        showToast('Pulled latest data from Google Sheet!');
-      } catch (e) {
-        lastSyncFailed = true;
-        updateHeaderSyncStatus();
-        showToast('Could not pull from Google Sheet.', 'error');
-      }
-    }
-
-    async function pullDeltaFromCloudWebhook(url, silent = false, postedAt = null) {
-      try {
-        const flushed = await flushPendingSyncQueue(url);
-        const tokenParam = settings.webhookToken ? `&token=${encodeURIComponent(settings.webhookToken.trim())}` : '';
-        const res = await fetch(`${url}?since=${encodeURIComponent(settings.lastSync || '')}&deviceId=${encodeURIComponent(settings.deviceId || '')}${tokenParam}`);
-        const data = await res.json();
-        if (data.status !== 'ok') throw new Error('Delta failed');
-        const allEvents = Array.isArray(data.events) ? data.events : [];
-        const cutoffMs = postedAt ? new Date(postedAt).getTime() : 0;
-        const events = allEvents.filter(ev => {
-          if (ev.deviceId && settings.deviceId && ev.deviceId === settings.deviceId) {
-            if (!cutoffMs || new Date(ev.syncAt).getTime() <= cutoffMs + 5000) return false;
-          }
-          return true;
-        });
-        events.forEach(ev => {
-          if (ev.action === 'categories_sync' && ev.payload && Array.isArray(ev.payload.customCategories)) {
-            settings.customCategories = ev.payload.customCategories;
-          } else if (ev.table === 'Inventory') {
-            if (ev.action === 'product_delete' && ev.recordId) products = products.filter(p => p.id !== ev.recordId);
-            else if (ev.action === 'product_upsert' && ev.payload) {
-              const idx = products.findIndex(p => p.id === ev.payload.id);
-              if (idx !== -1) products[idx] = ev.payload; else products.push(ev.payload);
-            }
-          } else if (ev.table === 'TransactionLog' || ev.table === 'CreditsHistory') {
-            if (ev.action === 'sale_delete' && ev.recordId) sales = sales.filter(s => s.id !== ev.recordId);
-            else if (ev.action === 'sale_upsert' && ev.payload) {
-              const idx = sales.findIndex(s => s.id === ev.payload.id);
-              if (idx !== -1) sales[idx] = ev.payload; else sales.unshift(ev.payload);
-            }
-          }
-        });
-        lastSyncFailed = false;
-        settings.lastSync = data.serverTime || new Date().toISOString();
-        saveProducts(); saveSales(); saveSettings();
-        updateCategoryDatalist(); updateLastSyncBadge();
-        syncCartWithProducts();
-        renderPOS(); renderInventory(); renderSales(); renderCart();
-        if (!silent || events.length > 0 || flushed > 0) {
-          const msg = flushed > 0
-            ? `Pushed ${flushed} queued & synced ${events.length} update(s)!`
-            : (events.length ? `Synced ${events.length} update(s)!` : 'Already up to date!');
-          showToast(msg);
-        }
-      } catch (e) {
-        lastSyncFailed = true;
-        updateHeaderSyncStatus();
-        if (!silent) showToast('Could not fetch updates from Google Sheet.', 'error');
       }
     }
 
