@@ -5527,10 +5527,18 @@
 
         let startX = 0, startY = 0, baseOffset = 0, currentOffset = 0;
         let locked = null; // 'h' or 'v'
+        let ownsTouch = false;
 
         content.addEventListener('touchstart', (e) => {
           if (window.innerWidth >= 768) return;
           if (e.touches.length !== 1) return;
+          // Ignore touches that originated inside a nested child .swipe-row
+          if (e.target.closest('.swipe-row') !== row) {
+            ownsTouch = false;
+            return;
+          }
+          ownsTouch = true;
+          e.stopPropagation();
           startX = e.touches[0].clientX;
           startY = e.touches[0].clientY;
           baseOffset = parseFloat(content.dataset.swipeOffset || '0');
@@ -5539,8 +5547,10 @@
         }, { passive: true });
 
         content.addEventListener('touchmove', (e) => {
+          if (!ownsTouch) return;
           if (window.innerWidth >= 768) return;
           if (e.touches.length !== 1) return;
+          e.stopPropagation();
           const dx = e.touches[0].clientX - startX;
           const dy = e.touches[0].clientY - startY;
           if (!locked) {
@@ -5559,7 +5569,10 @@
           content.style.transform = `translateX(${next}px)`;
         }, { passive: true });
 
-        content.addEventListener('touchend', () => {
+        content.addEventListener('touchend', (e) => {
+          if (!ownsTouch) return;
+          ownsTouch = false;
+          e.stopPropagation();
           if (locked !== 'h') return;
           content.classList.remove('swiping');
           let snapped = 0;
