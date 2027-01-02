@@ -240,7 +240,7 @@
           <div class="flex items-center gap-2">
             <div class="relative flex-1">
               <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
-              <input id="posSearch" type="text" oninput="toggleClearBtn('posSearch'); renderPOSProducts()" placeholder="Search product name or SKU/barcode..."
+              <input id="posSearch" type="text" oninput="toggleClearBtn('posSearch'); debouncedRenderPOS()" placeholder="Search product name or SKU/barcode..."
                 class="w-full pl-10 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition" />
               <button type="button" id="clear-posSearch" onclick="clearSearchInput('posSearch', renderPOSProducts)" title="Clear search"
                 class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1">
@@ -348,7 +348,7 @@
           <div class="flex items-center gap-2 flex-1">
             <div class="relative flex-1">
               <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
-              <input id="invSearch" type="text" oninput="invSearchFromScan = false; toggleClearBtn('invSearch'); renderInventory()" placeholder="Search SKU, name, or category..."
+              <input id="invSearch" type="text" oninput="invSearchFromScan = false; toggleClearBtn('invSearch'); debouncedRenderInventory()" placeholder="Search SKU, name, or category..."
                 class="w-full pl-10 pr-8 py-1.5 sm:py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
               <button type="button" id="clear-invSearch" onclick="invSearchFromScan = false; clearSearchInput('invSearch', renderInventory)" title="Clear search"
                 class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1">
@@ -403,6 +403,7 @@
               </thead>
               <tbody id="invTableBody" class="divide-y divide-slate-100"></tbody>
             </table>
+            <div id="invDesktopLoadMore" class="hidden p-3 text-center border-t border-slate-100"></div>
           </div>
           <div id="invMobileList" class="md:hidden flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100"></div>
         </div>
@@ -1516,6 +1517,96 @@
     const PENDING_QUEUE_KEY = 'saripos_pending_sync_queue_v1';
     let pendingSyncQueue = [];
 
+    // Performance: Lightweight IndexedDB Wrapper (with automatic localStorage fallback/migration)
+    const IDB_NAME = 'SariPOS_DB';
+    const IDB_VERSION = 1;
+    const IDB_STORE = 'kv';
+    let _idbInstance = null;
+
+    function openSariIDB() {
+      if (_idbInstance) return Promise.resolve(_idbInstance);
+      return new Promise((resolve) => {
+        if (typeof indexedDB === 'undefined') { resolve(null); return; }
+        try {
+          const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+          };
+          req.onsuccess = (e) => { _idbInstance = e.target.result; resolve(_idbInstance); };
+          req.onerror = () => resolve(null);
+        } catch (err) {
+          resolve(null);
+        }
+      });
+    }
+
+    async function idbGet(key) {
+      const db = await openSariIDB();
+      if (!db) return undefined;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const req = tx.objectStore(IDB_STORE).get(key);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(undefined);
+        } catch (err) {
+          resolve(undefined);
+        }
+      });
+    }
+
+    async function idbSet(key, value) {
+      const db = await openSariIDB();
+      if (!db) return false;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(value, key);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch (err) {
+          resolve(false);
+        }
+      });
+    }
+
+    // Performance: Pre-compute lowercase search string on products
+    function computeProductSearchText(p) {
+      return `${p?.name ?? ''} ${p?.alias ?? ''} ${p?.sku ?? ''} ${p?.category ?? ''}`.toLowerCase();
+    }
+    function buildSearchIndex() {
+      if (!Array.isArray(products)) return;
+      for (let i = 0; i < products.length; i++) {
+        products[i]._searchText = computeProductSearchText(products[i]);
+      }
+    }
+
+    // Performance: Pagination & Search Debounce state
+    const PAGE_SIZE = 48;
+    let posVisibleCount = PAGE_SIZE;
+    let invVisibleCount = PAGE_SIZE;
+    let _posDebounceTimer = null;
+    let _invDebounceTimer = null;
+    function debouncedRenderPOS() {
+      clearTimeout(_posDebounceTimer);
+      posVisibleCount = PAGE_SIZE;
+      _posDebounceTimer = setTimeout(() => renderPOSProducts(), 150);
+    }
+    function debouncedRenderInventory() {
+      clearTimeout(_invDebounceTimer);
+      invVisibleCount = PAGE_SIZE;
+      _invDebounceTimer = setTimeout(() => renderInventory(), 150);
+    }
+    function loadMorePOSProducts() {
+      posVisibleCount += PAGE_SIZE;
+      renderPOSProducts(true);
+    }
+    function loadMoreInventory() {
+      invVisibleCount += PAGE_SIZE;
+      renderInventory(true);
+    }
+
     const CURRENCIES = {
       PHP: { symbol: '₱', locale: 'en-PH', decimals: 2, bills: [20, 50, 100, 500, 1000] },
       USD: { symbol: '$', locale: 'en-US', decimals: 2, bills: [1, 5, 10, 20, 50, 100] },
@@ -1659,25 +1750,43 @@
       showToast('SariPOS installed to your device!');
     });
 
-    function init() {
+    async function init() {
       try {
+        const [idbProducts, idbSales, idbSettings, idbCart, idbQueue] = await Promise.all([
+          idbGet(STORAGE_KEYS.PRODUCTS),
+          idbGet(STORAGE_KEYS.SALES),
+          idbGet(STORAGE_KEYS.SETTINGS),
+          idbGet(STORAGE_KEYS.CART),
+          idbGet(PENDING_QUEUE_KEY)
+        ]);
+
         const savedProducts = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
         const savedSales = localStorage.getItem(STORAGE_KEYS.SALES);
         const savedSettings = localStorage.getItem(STORAGE_KEYS.SETTINGS);
         const savedCart = localStorage.getItem(STORAGE_KEYS.CART);
-        products = savedProducts ? JSON.parse(savedProducts) : JSON.parse(JSON.stringify(DEFAULT_PRODUCTS));
-        sales = savedSales ? JSON.parse(savedSales) : [];
-        if (savedSettings) settings = { ...settings, ...JSON.parse(savedSettings) };
-        cart = savedCart ? JSON.parse(savedCart) : [];
         const savedQueue = localStorage.getItem(PENDING_QUEUE_KEY);
-        pendingSyncQueue = savedQueue ? JSON.parse(savedQueue) : [];
+
+        products = Array.isArray(idbProducts) ? idbProducts
+          : (savedProducts ? JSON.parse(savedProducts) : JSON.parse(JSON.stringify(DEFAULT_PRODUCTS)));
+        sales = Array.isArray(idbSales) ? idbSales
+          : (savedSales ? JSON.parse(savedSales) : []);
+        if (idbSettings && typeof idbSettings === 'object') settings = { ...settings, ...idbSettings };
+        else if (savedSettings) settings = { ...settings, ...JSON.parse(savedSettings) };
+        cart = Array.isArray(idbCart) ? idbCart
+          : (savedCart ? JSON.parse(savedCart) : []);
+        pendingSyncQueue = Array.isArray(idbQueue) ? idbQueue
+          : (savedQueue ? JSON.parse(savedQueue) : []);
       } catch (e) {
         products = JSON.parse(JSON.stringify(DEFAULT_PRODUCTS));
         sales = [];
         cart = [];
         pendingSyncQueue = [];
       }
+      buildSearchIndex();
       saveProducts();
+      saveSales();
+      saveCart();
+      savePendingQueue();
       if (!settings.deviceId) {
         settings.deviceId = 'DEV-' + Math.random().toString(36).slice(2, 10).toUpperCase() + '-' + Date.now().toString(36).toUpperCase();
         saveSettings();
@@ -1953,11 +2062,27 @@
       });
     }
 
-    function saveProducts() { localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products)); }
-    function saveSales() { localStorage.setItem(STORAGE_KEYS.SALES, JSON.stringify(sales)); }
-    function saveSettings() { localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings)); }
-    function saveCart() { localStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(cart)); }
-    function savePendingQueue() { localStorage.setItem(PENDING_QUEUE_KEY, JSON.stringify(pendingSyncQueue)); }
+    function saveProducts() {
+      buildSearchIndex();
+      idbSet(STORAGE_KEYS.PRODUCTS, products);
+      try { localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products)); } catch (e) {}
+    }
+    function saveSales() {
+      idbSet(STORAGE_KEYS.SALES, sales);
+      try { localStorage.setItem(STORAGE_KEYS.SALES, JSON.stringify(sales)); } catch (e) {}
+    }
+    function saveSettings() {
+      idbSet(STORAGE_KEYS.SETTINGS, settings);
+      try { localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings)); } catch (e) {}
+    }
+    function saveCart() {
+      idbSet(STORAGE_KEYS.CART, cart);
+      try { localStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(cart)); } catch (e) {}
+    }
+    function savePendingQueue() {
+      idbSet(PENDING_QUEUE_KEY, pendingSyncQueue);
+      try { localStorage.setItem(PENDING_QUEUE_KEY, JSON.stringify(pendingSyncQueue)); } catch (e) {}
+    }
 
     function syncCartWithProducts() {
       if (!Array.isArray(cart) || cart.length === 0) return;
@@ -2105,6 +2230,7 @@
     }
 
     function renderPOS() {
+      posVisibleCount = PAGE_SIZE;
       const categories = ['All', ...new Set(products.map(p => p.category))];
       document.getElementById('posCategoryPills').innerHTML = categories.map(cat => `
         <button onclick="activeCategory='${escapeJSAttr(cat)}'; renderPOS();"
@@ -2115,11 +2241,44 @@
       renderPOSProducts();
     }
 
-    function renderPOSProducts() {
+    function updatePOSCardBadge(productId) {
+      const p = products.find(x => x.id === productId);
+      const card = document.querySelector(`[data-pos-product-id="${productId}"]`);
+      if (!p || !card) return;
+      const totalStock = getRemainingStockInPOS(p);
+      const outOfStock = totalStock <= 0;
+      const lowStock = totalStock > 0 && totalStock <= p.threshold;
+      const unit = getUnitLabel(p);
+      const isSpecial = p.pricingType === 'weight' || p.pricingType === 'load' || (p.pricingType === 'bundle' && p.bundleQty > 1);
+      const stockLabel = outOfStock ? 'OUT' : (p.pricingType === 'load' ? fmtPHP(totalStock) : `${fmtQty(totalStock)} ${escapeHTML(unit)}`);
+      const actionIcon = outOfStock
+        ? (p.pricingType === 'load' ? 'fa-wallet' : 'fa-boxes-stacked')
+        : (p.pricingType === 'load' ? 'fa-mobile-screen-button' : (isSpecial ? 'fa-scale-balanced' : 'fa-plus'));
+
+      card.setAttribute('onclick', outOfStock ? `openStockModal('${p.id}')` : `addToCart('${p.id}')`);
+      if (outOfStock) card.setAttribute('title', 'Tap to update stock');
+      else card.removeAttribute('title');
+      card.className = `text-left bg-white border ${lowStock ? 'border-rose-200' : 'border-slate-200'} rounded-2xl p-3 shadow-sm hover:border-indigo-400 hover:shadow-md active:scale-[0.97] transition flex flex-col justify-between gap-2 ${outOfStock ? 'opacity-70 hover:opacity-100' : ''}`;
+
+      const badge = card.querySelector('[data-pos-stock-badge]');
+      if (badge) {
+        badge.textContent = stockLabel;
+        badge.className = `text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${outOfStock ? 'bg-slate-200 text-slate-600' : lowStock ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`;
+      }
+      const iconWrap = card.querySelector('[data-pos-action-wrap]');
+      if (iconWrap) {
+        iconWrap.className = `w-7 h-7 rounded-lg ${outOfStock ? 'bg-amber-50 text-amber-600' : 'bg-indigo-50 text-indigo-600'} flex items-center justify-center text-xs shrink-0`;
+        const icon = iconWrap.querySelector('i');
+        if (icon) icon.className = `fa-solid ${actionIcon}`;
+      }
+    }
+
+    function renderPOSProducts(keepLimit = false) {
+      if (!keepLimit) posVisibleCount = PAGE_SIZE;
       const q = document.getElementById('posSearch').value.trim().toLowerCase();
       const filtered = products.filter(p => {
         const matchCat = activeCategory === 'All' || p.category === activeCategory;
-        const matchQ = !q || String(p.name ?? '').toLowerCase().includes(q) || String(p.alias ?? '').toLowerCase().includes(q) || String(p.sku ?? '').toLowerCase().includes(q);
+        const matchQ = !q || (p._searchText ? p._searchText.includes(q) : computeProductSearchText(p).includes(q));
         return matchCat && matchQ;
       });
       const grid = document.getElementById('posProductGrid');
@@ -2127,7 +2286,9 @@
         grid.innerHTML = `<div class="col-span-full text-center py-12 text-slate-400 text-sm">No products match your search.</div>`;
         return;
       }
-      grid.innerHTML = filtered.map(p => {
+      const visible = filtered.slice(0, posVisibleCount);
+      const remaining = filtered.length - visible.length;
+      grid.innerHTML = visible.map(p => {
         const totalStock = getRemainingStockInPOS(p);
         const outOfStock = totalStock <= 0;
         const lowStock = totalStock > 0 && totalStock <= p.threshold;
@@ -2138,12 +2299,12 @@
           ? (p.pricingType === 'load' ? 'fa-wallet' : 'fa-boxes-stacked')
           : (p.pricingType === 'load' ? 'fa-mobile-screen-button' : (isSpecial ? 'fa-scale-balanced' : 'fa-plus'));
         return `
-          <button onclick="${outOfStock ? `openStockModal('${p.id}')` : `addToCart('${p.id}')`}" ${outOfStock ? 'title="Tap to update stock"' : ''}
+          <button data-pos-product-id="${escapeHTML(p.id)}" onclick="${outOfStock ? `openStockModal('${p.id}')` : `addToCart('${p.id}')`}" ${outOfStock ? 'title="Tap to update stock"' : ''}
             class="text-left bg-white border ${lowStock ? 'border-rose-200' : 'border-slate-200'} rounded-2xl p-3 shadow-sm hover:border-indigo-400 hover:shadow-md active:scale-[0.97] transition flex flex-col justify-between gap-2 ${outOfStock ? 'opacity-70 hover:opacity-100' : ''}">
             <div>
               <div class="flex items-start justify-between gap-1 mb-1">
                 <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">${escapeHTML(p.sku)}</span>
-                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${outOfStock ? 'bg-slate-200 text-slate-600' : lowStock ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'}">
+                <span data-pos-stock-badge class="text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${outOfStock ? 'bg-slate-200 text-slate-600' : lowStock ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'}">
                   ${stockLabel}
                 </span>
               </div>
@@ -2151,12 +2312,18 @@
             </div>
             <div class="flex items-center justify-between pt-1 gap-1">
               <span class="font-extrabold text-indigo-600 ${isSpecial ? 'text-xs' : 'text-sm sm:text-base'} leading-tight">${formatPriceBadge(p)}</span>
-              <span class="w-7 h-7 rounded-lg ${outOfStock ? 'bg-amber-50 text-amber-600' : 'bg-indigo-50 text-indigo-600'} flex items-center justify-center text-xs shrink-0">
+              <span data-pos-action-wrap class="w-7 h-7 rounded-lg ${outOfStock ? 'bg-amber-50 text-amber-600' : 'bg-indigo-50 text-indigo-600'} flex items-center justify-center text-xs shrink-0">
                 <i class="fa-solid ${actionIcon}"></i>
               </span>
             </div>
           </button>`;
-      }).join('');
+      }).join('') + (remaining > 0 ? `
+        <div class="col-span-full flex justify-center pt-2 pb-1">
+          <button type="button" onclick="loadMorePOSProducts()"
+            class="px-5 py-2.5 rounded-xl bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-indigo-600 text-xs font-bold shadow-sm transition">
+            Load More (${remaining} remaining)
+          </button>
+        </div>` : '');
     }
 
     function addToCart(productId) {
@@ -2182,6 +2349,7 @@
         showToast(`Added ${prod.name} to order!`);
       }
       renderCart();
+      updatePOSCardBadge(productId);
       triggerCartFeedback(productId);
     }
 
@@ -2493,7 +2661,7 @@
       const fabTotal = document.getElementById('mobileCartFabTotal');
       if (fabCount) fabCount.textContent = totalCount;
       if (fabTotal) fabTotal.textContent = fmtPHP(total);
-      if (typeof renderPOSProducts === 'function') renderPOSProducts();
+      document.querySelectorAll('#posProductGrid [data-pos-product-id]').forEach(el => updatePOSCardBadge(el.dataset.posProductId));
     }
 
     function openScannerModal(mode = 'pos') {
@@ -3596,6 +3764,11 @@
         lines.push(`Change: ${fmtPHP(sale.change)}`);
       }
       lines.push(isPayment ? 'Thank you for your payment!' : 'Thank you for your purchase!');
+      const text = lines.join('\n');
+      const tmp = document.createElement('textarea');
+      tmp.value = text;
+      document.body.appendChild(tmp);
+      tmp.select();
       try { document.execCommand('copy'); showToast('Receipt summary copied!'); } catch (e) { showToast('Could not copy receipt summary.', 'error'); }
       tmp.remove();
     }
@@ -3606,7 +3779,8 @@
       modal.classList.remove('flex');
     }
 
-    function renderInventory() {
+    function renderInventory(keepLimit = false) {
+      if (!keepLimit) invVisibleCount = PAGE_SIZE;
       const q = (document.getElementById('invSearch').value || '').trim().toLowerCase();
       const lowOnly = document.getElementById('invLowStockOnly').checked;
       const totalCost = products.reduce((s, p) => s + (p.pricingType === 'load' ? getLoadTotalStock(p) : getEffectiveUnitCost(p) * p.stock), 0);
@@ -3618,18 +3792,22 @@
       document.getElementById('statLowStock').textContent = lowCount;
       updateInventoryAlertDots();
       const filtered = products.filter(p => {
-        const matchQ = !q || String(p.name ?? '').toLowerCase().includes(q) || String(p.alias ?? '').toLowerCase().includes(q) || String(p.sku ?? '').toLowerCase().includes(q) || String(p.category ?? '').toLowerCase().includes(q);
+        const matchQ = !q || (p._searchText ? p._searchText.includes(q) : computeProductSearchText(p).includes(q));
         const stockVal = p.pricingType === 'load' ? getLoadTotalStock(p) : p.stock;
         return matchQ && (!lowOnly || stockVal <= p.threshold);
       });
       const tbody = document.getElementById('invTableBody');
+      const desktopMore = document.getElementById('invDesktopLoadMore');
       const mobileList = document.getElementById('invMobileList');
       if (filtered.length === 0) {
         tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-10 text-center text-slate-400 text-sm">No products found.</td></tr>`;
+        if (desktopMore) desktopMore.classList.add('hidden');
         mobileList.innerHTML = `<div class="p-8 text-center text-slate-400 text-sm">No products found.</div>`;
         return;
       }
-      tbody.innerHTML = filtered.map(p => {
+      const visible = filtered.slice(0, invVisibleCount);
+      const remaining = filtered.length - visible.length;
+      tbody.innerHTML = visible.map(p => {
         const unit = getUnitLabel(p);
         const isLoad = p.pricingType === 'load';
         const stockVal = isLoad ? getLoadTotalStock(p) : p.stock;
@@ -3653,7 +3831,15 @@
             </td>
           </tr>`;
       }).join('');
-      mobileList.innerHTML = filtered.map(p => {
+      if (desktopMore) {
+        if (remaining > 0) {
+          desktopMore.classList.remove('hidden');
+          desktopMore.innerHTML = `<button type="button" onclick="loadMoreInventory()" class="px-5 py-2 rounded-xl bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-indigo-600 text-xs font-bold transition">Load More (${remaining} remaining)</button>`;
+        } else {
+          desktopMore.classList.add('hidden');
+        }
+      }
+      mobileList.innerHTML = visible.map(p => {
         const unit = getUnitLabel(p);
         const isLoad = p.pricingType === 'load';
         const stockVal = isLoad ? getLoadTotalStock(p) : p.stock;
@@ -3687,7 +3873,13 @@
               </div>
             </div>
           </div>`;
-      }).join('');
+      }).join('') + (remaining > 0 ? `
+        <div class="p-3 text-center">
+          <button type="button" onclick="loadMoreInventory()"
+            class="px-5 py-2.5 rounded-xl bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-indigo-600 text-xs font-bold transition">
+            Load More (${remaining} remaining)
+          </button>
+        </div>` : '');
       initSwipeRows(mobileList);
     }
 
