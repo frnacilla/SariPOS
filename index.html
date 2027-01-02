@@ -2138,22 +2138,6 @@
     function savePendingQueue() {
       idbSet(PENDING_QUEUE_KEY, pendingSyncQueue);
     }
-    function saveSales() {
-      idbSet(STORAGE_KEYS.SALES, sales);
-      try { localStorage.setItem(STORAGE_KEYS.SALES, JSON.stringify(sales)); } catch (e) {}
-    }
-    function saveSettings() {
-      idbSet(STORAGE_KEYS.SETTINGS, settings);
-      try { localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings)); } catch (e) {}
-    }
-    function saveCart() {
-      idbSet(STORAGE_KEYS.CART, cart);
-      try { localStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(cart)); } catch (e) {}
-    }
-    function savePendingQueue() {
-      idbSet(PENDING_QUEUE_KEY, pendingSyncQueue);
-      try { localStorage.setItem(PENDING_QUEUE_KEY, JSON.stringify(pendingSyncQueue)); } catch (e) {}
-    }
 
     function syncCartWithProducts() {
       if (!Array.isArray(cart) || cart.length === 0) return;
