@@ -262,9 +262,10 @@
               </button>
             </div>
             <button type="button" onclick="openScannerModal('pos')" title="Scan Barcode or QR Code"
-              class="shrink-0 h-9 sm:h-10 w-9 sm:w-auto sm:px-3.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition">
+              class="relative shrink-0 h-9 sm:h-10 w-9 sm:w-auto sm:px-3.5 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition">
               <i class="fa-solid fa-barcode text-base"></i>
               <span class="hidden sm:inline">Scan</span>
+              <span class="scanner-status-badge absolute -top-1 -right-1 w-3 h-3 rounded-full bg-slate-300 border-2 border-white shadow-sm transition-colors" title="Laser Scanner: Not Detected"></span>
             </button>
           </div>
           <div id="posCategoryPills" class="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
@@ -370,8 +371,9 @@
               </button>
             </div>
             <button type="button" onclick="openScannerModal('invSearch')" title="Scan Barcode to Search Inventory"
-              class="shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-600 flex items-center justify-center transition">
+              class="relative shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-600 flex items-center justify-center transition">
               <i class="fa-solid fa-barcode text-base"></i>
+              <span class="scanner-status-badge absolute -top-1 -right-1 w-3 h-3 rounded-full bg-slate-300 border-2 border-white shadow-sm transition-colors" title="Laser Scanner: Not Detected"></span>
             </button>
           </div>
           <div class="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
@@ -775,8 +777,9 @@
             <button type="button" onclick="generateRandomSKU()" title="Generate Random SKU" class="shrink-0 w-9 h-9 rounded-xl bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 flex items-center justify-center transition">
               <i class="fa-solid fa-shuffle text-xs"></i>
             </button>
-            <button type="button" onclick="openScannerForProductSku()" title="Scan Barcode" class="shrink-0 w-9 h-9 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-600 flex items-center justify-center transition">
+            <button type="button" onclick="openScannerForProductSku()" title="Scan Barcode" class="relative shrink-0 w-9 h-9 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-600 flex items-center justify-center transition">
               <i class="fa-solid fa-barcode text-sm"></i>
+              <span class="scanner-status-badge absolute -top-1 -right-1 w-3 h-3 rounded-full bg-slate-300 border-2 border-white shadow-sm transition-colors" title="Laser Scanner: Not Detected"></span>
             </button>
           </div>
         </div>
@@ -1180,8 +1183,9 @@
         <button type="button" onclick="copyReceiptSummary()" class="py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5 transition">
           <i class="fa-solid fa-copy"></i> Copy
         </button>
-        <button type="button" onclick="window.print()" class="py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition">
+        <button type="button" onclick="window.print()" class="relative py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition">
           <i class="fa-solid fa-print"></i> Print
+          <span class="printer-status-badge absolute -top-1 -right-1 w-3 h-3 rounded-full bg-slate-300 border-2 border-white shadow-sm transition-colors" title="Printer: Not Detected"></span>
         </button>
       </div>
     </div>
@@ -1204,8 +1208,9 @@
         <button type="button" onclick="copyRestockList()" class="py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5 transition">
           <i class="fa-solid fa-copy"></i> Copy
         </button>
-        <button type="button" onclick="printRestockList()" class="py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition">
+        <button type="button" onclick="printRestockList()" class="relative py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition">
           <i class="fa-solid fa-print"></i> Print
+          <span class="printer-status-badge absolute -top-1 -right-1 w-3 h-3 rounded-full bg-slate-300 border-2 border-white shadow-sm transition-colors" title="Printer: Not Detected"></span>
         </button>
       </div>
     </div>
@@ -1817,6 +1822,7 @@
       initPWAManifest();
       updateBackupReminderUI();
       updatePWAInstallUI();
+      detectConnectedDevices();
       switchTab('pos');
       renderCart();
     }
@@ -5437,6 +5443,10 @@
         const code = hwScanBuffer.trim();
         hwScanBuffer = '';
         if (code.length >= 3) {
+          if (!laserScannerReady) {
+            laserScannerReady = true;
+            updateDeviceBadges();
+          }
           e.preventDefault();
           const scannerOpen = !document.getElementById('scannerModal').classList.contains('hidden');
           if (scannerOpen) {
@@ -5485,6 +5495,65 @@
         return;
       }
       if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) hwScanBuffer += e.key;
+    });
+
+    // ==================== DEVICE READINESS BADGES ====================
+    let laserScannerReady = false;
+    let printerReady = false;
+
+    function updateDeviceBadges() {
+      document.querySelectorAll('.scanner-status-badge').forEach(el => {
+        el.className = `scanner-status-badge absolute -top-1 -right-1 w-3 h-3 rounded-full border-2 border-white shadow-sm transition-colors ${
+          laserScannerReady ? 'bg-emerald-500' : 'bg-slate-300'
+        }`;
+        el.title = laserScannerReady
+          ? 'Laser Scanner: Ready (Detected)'
+          : 'Laser Scanner: Not Detected';
+      });
+
+      document.querySelectorAll('.printer-status-badge').forEach(el => {
+        el.className = `printer-status-badge absolute -top-1 -right-1 w-3 h-3 rounded-full border-2 border-white shadow-sm transition-colors ${
+          printerReady ? 'bg-emerald-500' : 'bg-slate-300'
+        }`;
+        el.title = printerReady
+          ? 'Printer: Ready (Detected)'
+          : 'Printer: Not Detected';
+      });
+    }
+
+    async function detectConnectedDevices() {
+      // 1. Check WebHID for already-permitted USB/Bluetooth barcode scanners
+      if (navigator.hid && typeof navigator.hid.getDevices === 'function') {
+        try {
+          const hidDevices = await navigator.hid.getDevices();
+          if (hidDevices.length > 0) laserScannerReady = true;
+        } catch (e) {}
+      }
+
+      // 2. Check WebUSB for already-permitted thermal printers
+      if (navigator.usb && typeof navigator.usb.getDevices === 'function') {
+        try {
+          const usbDevices = await navigator.usb.getDevices();
+          if (usbDevices.length > 0) printerReady = true;
+        } catch (e) {}
+      }
+
+      updateDeviceBadges();
+    }
+
+    // Listen for USB/HID connect & disconnect events
+    if (navigator.hid) {
+      navigator.hid.addEventListener('connect', () => { laserScannerReady = true; updateDeviceBadges(); });
+      navigator.hid.addEventListener('disconnect', () => detectConnectedDevices());
+    }
+    if (navigator.usb) {
+      navigator.usb.addEventListener('connect', () => { printerReady = true; updateDeviceBadges(); });
+      navigator.usb.addEventListener('disconnect', () => detectConnectedDevices());
+    }
+
+    window.addEventListener('afterprint', () => {
+      printerReady = true;
+      updateDeviceBadges();
     });
 
     window.onload = init;
