@@ -303,7 +303,7 @@
               <span id="cartSubtotal" class="font-semibold text-slate-800">₱0.00</span>
             </div>
             <div class="flex items-center justify-between text-slate-600">
-              <span class="text-xs">Discount (₱)</span>
+              <span class="text-xs">Discount (<span class="currency-symbol">₱</span>)</span>
               <input id="cartDiscountInput" type="number" min="0" step="0.01" value="0" oninput="renderCart()"
                 class="w-24 text-right px-2 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
@@ -529,7 +529,7 @@
             <i class="fa-solid fa-shop text-indigo-600"></i>
             <h2 class="font-bold text-slate-900">Store Settings</h2>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label for="settingStoreName" class="block text-xs font-bold text-slate-600 mb-1">Store Name</label>
               <input id="settingStoreName" type="text" placeholder="Store Name"
@@ -539,6 +539,18 @@
               <label for="settingVendorDevice" class="block text-xs font-bold text-slate-600 mb-1">Vendor / Device</label>
               <input id="settingVendorDevice" type="text" placeholder="e.g., Counter Tablet, Ate's Phone"
                 class="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div>
+              <label for="settingCurrency" class="block text-xs font-bold text-slate-600 mb-1">Currency</label>
+              <select id="settingCurrency"
+                class="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <option value="PHP">PHP (₱) — Philippine Peso</option>
+                <option value="USD">USD ($) — US Dollar</option>
+                <option value="EUR">EUR (€) — Euro</option>
+                <option value="GBP">GBP (£) — British Pound</option>
+                <option value="JPY">JPY (¥) — Japanese Yen</option>
+                <option value="SGD">SGD (S$) — Singapore Dollar</option>
+              </select>
             </div>
           </div>
           <div class="flex justify-end pt-1">
@@ -765,11 +777,11 @@
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">Cost Price (₱)</label>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Cost Price (<span class="currency-symbol">₱</span>)</label>
             <input id="prodCost" type="number" step="0.01" min="0" placeholder="0.00" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
           </div>
           <div id="prodPriceWrap">
-            <label class="block text-xs font-bold text-slate-700 mb-1">Selling Price (₱) *</label>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Selling Price (<span class="currency-symbol">₱</span>) *</label>
             <input id="prodPrice" type="number" step="0.01" min="0" required class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
           </div>
         </div>
@@ -1020,7 +1032,7 @@
         </div>
         <div id="cashTenderedSection" class="space-y-2.5">
           <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">Cash Tendered (₱)</label>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Cash Tendered (<span class="currency-symbol">₱</span>)</label>
             <input id="cashTenderedInput" type="number" step="0.01" min="0" oninput="updateChangeDisplay()"
               class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-lg font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
           </div>
@@ -1189,7 +1201,7 @@
           <span id="customPayBalance" class="font-extrabold text-amber-600">₱0.00</span>
         </div>
         <div class="space-y-1.5">
-          <label for="customPayAmount" class="block text-xs font-bold text-slate-700">Payment Amount (₱)</label>
+          <label for="customPayAmount" class="block text-xs font-bold text-slate-700">Payment Amount (<span class="currency-symbol">₱</span>)</label>
           <input id="customPayAmount" type="number" step="0.01" min="0.01" oninput="updateCustomPayPreview()"
             onkeydown="if(event.key==='Enter'){ event.preventDefault(); confirmCustomPayment(); }"
             class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-lg font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
@@ -1431,7 +1443,7 @@
 
     let products = [];
     let sales = [];
-    let settings = { storeName: 'My Sari-Sari Store', vendorDevice: '', deviceId: '', webhookUrl: '', webhookToken: '', lastSync: null, lastBackupAt: null, cameraPermissionGranted: false, scannerInputMode: 'camera', customCategories: [] };
+    let settings = { storeName: 'My Sari-Sari Store', vendorDevice: '', currency: 'PHP', deviceId: '', webhookUrl: '', webhookToken: '', lastSync: null, lastBackupAt: null, cameraPermissionGranted: false, scannerInputMode: 'camera', customCategories: [] };
     let cart = [];
     let activeCategory = 'All';
     let selectedPaymentMethod = 'Cash';
@@ -1469,7 +1481,25 @@
     const PENDING_QUEUE_KEY = 'saripos_pending_sync_queue_v1';
     let pendingSyncQueue = [];
 
-    function fmtPHP(val) { return '₱' + (Number(val) || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    const CURRENCIES = {
+      PHP: { symbol: '₱', locale: 'en-PH', decimals: 2, bills: [20, 50, 100, 500, 1000] },
+      USD: { symbol: '$', locale: 'en-US', decimals: 2, bills: [1, 5, 10, 20, 50, 100] },
+      EUR: { symbol: '€', locale: 'de-DE', decimals: 2, bills: [5, 10, 20, 50, 100] },
+      GBP: { symbol: '£', locale: 'en-GB', decimals: 2, bills: [5, 10, 20, 50] },
+      JPY: { symbol: '¥', locale: 'ja-JP', decimals: 0, bills: [500, 1000, 5000, 10000] },
+      SGD: { symbol: 'S$', locale: 'en-SG', decimals: 2, bills: [2, 5, 10, 50, 100] }
+    };
+    function getCurrencyConfig() {
+      return CURRENCIES[settings.currency] || CURRENCIES.PHP;
+    }
+    function applyCurrencySymbols() {
+      const { symbol } = getCurrencyConfig();
+      document.querySelectorAll('.currency-symbol').forEach(el => { el.textContent = symbol; });
+    }
+    function fmtPHP(val) {
+      const cfg = getCurrencyConfig();
+      return cfg.symbol + (Number(val) || 0).toLocaleString(cfg.locale, { minimumFractionDigits: cfg.decimals, maximumFractionDigits: cfg.decimals });
+    }
     function fmtQty(val) { const n = Number(val) || 0; return Number.isInteger(n) ? n.toString() : parseFloat(n.toFixed(3)).toString(); }
     function getUnitLabel(p) { return (p && p.unit) ? p.unit : 'pcs'; }
     function getEffectiveUnitPrice(p) { return (p.pricingType === 'bundle' && p.bundleQty > 0) ? p.price / p.bundleQty : p.price; }
@@ -1564,6 +1594,9 @@
       document.getElementById('settingStoreName').value = settings.storeName;
       const vendorInput = document.getElementById('settingVendorDevice');
       if (vendorInput) vendorInput.value = settings.vendorDevice || '';
+      const currencySelect = document.getElementById('settingCurrency');
+      if (currencySelect) currencySelect.value = settings.currency || 'PHP';
+      applyCurrencySymbols();
       document.getElementById('settingWebhookUrl').value = settings.webhookUrl || '';
       const tokenInput = document.getElementById('settingWebhookToken');
       if (tokenInput) tokenInput.value = settings.webhookToken || '';
@@ -2581,10 +2614,10 @@
       document.getElementById('creditCustomerName').value = '';
       updateCreditCustomerDatalist();
       selectPaymentMethod('Cash');
-      const stdBills = [20, 50, 100, 500, 1000];
-      const billBtns = stdBills.filter(v => v >= total);
-      const exactBtnHtml = `<button type="button" onclick="document.getElementById('cashTenderedInput').value=${total.toFixed(2)}; updateChangeDisplay();" class="px-3 py-1.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-xs font-bold text-indigo-700">Exact</button>`;
-      document.getElementById('quickCashBtns').innerHTML = exactBtnHtml + billBtns.map(amt => `<button type="button" onclick="document.getElementById('cashTenderedInput').value=${amt}; updateChangeDisplay();" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">₱${amt}</button>`).join('');
+      const cfg = getCurrencyConfig();
+      const billBtns = cfg.bills.filter(v => v >= total);
+      const exactBtnHtml = `<button type="button" onclick="document.getElementById('cashTenderedInput').value=${total.toFixed(cfg.decimals)}; updateChangeDisplay();" class="px-3 py-1.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-xs font-bold text-indigo-700">Exact</button>`;
+      document.getElementById('quickCashBtns').innerHTML = exactBtnHtml + billBtns.map(amt => `<button type="button" onclick="document.getElementById('cashTenderedInput').value=${amt}; updateChangeDisplay();" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">${cfg.symbol}${amt}</button>`).join('');
       updateChangeDisplay();
       const modal = document.getElementById('checkoutModal');
       modal.classList.remove('hidden');
@@ -3931,10 +3964,14 @@
     function saveStoreSettings() {
       const name = document.getElementById('settingStoreName').value.trim() || 'My Sari-Sari Store';
       const vendorDevice = (document.getElementById('settingVendorDevice')?.value || '').trim();
+      const currency = document.getElementById('settingCurrency')?.value || 'PHP';
       settings.storeName = name;
       settings.vendorDevice = vendorDevice;
+      settings.currency = CURRENCIES[currency] ? currency : 'PHP';
       saveSettings();
       document.getElementById('headerStoreName').textContent = name;
+      applyCurrencySymbols();
+      renderPOS(); renderInventory(); renderSales(); renderCart();
       initPWAManifest();
       showToast('Store settings saved!');
     }
