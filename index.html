@@ -7,6 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="SariPOS" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://unpkg.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; font-src 'self' https://cdnjs.cloudflare.com https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self';" />
   <title>SariPOS - Offline Point of Sale & Inventory</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%234f46e5'/%3E%3Cpath d='M30 48l6-16h56l6 16H30zm0 8h68v40a8 8 0 0 1-8 8H38a8 8 0 0 1-8-8V56zm18 14v18h32V70H48z' fill='%23ffffff'/%3E%3C/svg%3E" />
   <link id="pwaManifestLink" rel="manifest" />
@@ -692,7 +693,7 @@
                 <i class="fa-solid fa-qrcode"></i>
                 <span class="sm:hidden">Scan</span><span class="hidden sm:inline">Scan QR</span>
               </button>
-              <button onclick="pushToCloudWebhook()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 shrink-0">
+              <button type="button" onclick="pushToCloudWebhook()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 shrink-0">
                 <i class="fa-solid fa-rotate"></i>
                 <span class="sm:hidden">Sync</span><span class="hidden sm:inline">Sync Now</span>
               </button>
@@ -730,7 +731,7 @@
             <h3 class="text-sm font-bold text-rose-800">Reset Store Data</h3>
             <p class="text-xs text-rose-600">Clear all products, inventory, sales history, and credit ledger records to start fresh.</p>
           </div>
-          <button onclick="confirmResetData()" class="bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 px-4 py-2 rounded-xl text-xs font-bold shrink-0">
+          <button type="button" onclick="confirmResetData()" class="bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 px-4 py-2 rounded-xl text-xs font-bold shrink-0">
             Reset Store Data
           </button>
         </div>
@@ -1420,7 +1421,7 @@
   </div>
 
   <!-- ==================== TOAST NOTIFICATION ==================== -->
-  <div id="toast" class="fixed top-4 right-4 z-[70] hidden bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-xs font-bold flex items-center gap-2">
+  <div id="toast" class="fixed top-4 right-4 z-[80] hidden bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-xs font-bold flex items-center gap-2">
     <i id="toastIcon" class="fa-solid fa-circle-check text-emerald-400"></i>
     <span id="toastMsg">Saved!</span>
   </div>
@@ -5106,21 +5107,45 @@
     }
 
     function pushToCloudWebhook() {
-      const url = document.getElementById('settingWebhookUrl').value.trim();
-      if (!url) return showToast('Please enter a valid Webhook / Apps Script URL.', 'error');
-      if (!settings.lastSync || settings.webhookUrl !== url) {
-        settings.webhookUrl = url;
-        saveSettings();
+      const urlEl = document.getElementById('settingWebhookUrl');
+      const tokenEl = document.getElementById('settingWebhookToken');
+      const url = (urlEl ? urlEl.value : settings.webhookUrl || '').trim();
+      const token = (tokenEl ? tokenEl.value : settings.webhookToken || '').trim();
+
+      if (!url) {
+        return showToast('Please enter a valid Webhook / Apps Script URL.', 'error');
+      }
+      if (!token) {
+        return showToast('Unauthorized: Sync Token is required.', 'error');
+      }
+
+      const previousUrl = (settings.webhookUrl || '').trim();
+      settings.webhookUrl = url;
+      settings.webhookToken = token;
+      saveSettings();
+
+      if (!settings.lastSync || previousUrl !== url) {
         openSyncChoiceModal();
         return;
       }
-      pullDeltaFromCloudWebhook(url);
+      void pullDeltaFromCloudWebhook(url);
     }
 
     function forceSyncPrompt() {
-      const url = document.getElementById('settingWebhookUrl').value.trim();
-      if (!url) return showToast('Please enter a valid Webhook / Apps Script URL.', 'error');
+      const urlEl = document.getElementById('settingWebhookUrl');
+      const tokenEl = document.getElementById('settingWebhookToken');
+      const url = (urlEl ? urlEl.value : settings.webhookUrl || '').trim();
+      const token = (tokenEl ? tokenEl.value : settings.webhookToken || '').trim();
+
+      if (!url) {
+        return showToast('Please enter a valid Webhook / Apps Script URL.', 'error');
+      }
+      if (!token) {
+        return showToast('Unauthorized: Sync Token is required.', 'error');
+      }
+
       settings.webhookUrl = url;
+      settings.webhookToken = token;
       saveSettings();
       openSyncChoiceModal();
     }
@@ -5151,19 +5176,37 @@
     async function executeFullPush(url) {
       const isCreditTx = (x) => x.paymentMethod === 'Credit (utang)' || x.paymentMethod === 'Store Credit';
       const isPaymentEvent = (x) => x.type === 'credit_payment' || x.paymentMethod === 'Credit Payment';
-      const tokenVal = (settings.webhookToken || '').trim();
+      const tokenVal = (document.getElementById('settingWebhookToken')?.value ?? settings.webhookToken ?? '').trim();
+      settings.webhookToken = tokenVal;
+
+      if (!tokenVal) {
+        lastSyncFailed = true;
+        updateHeaderSyncStatus();
+        showToast('Unauthorized: invalid or missing sync token', 'error');
+        return;
+      }
+
       try {
-        const tokenParam = tokenVal ? `&token=${encodeURIComponent(tokenVal)}` : '';
-        const authRes = await fetch(`${url}?since=${encodeURIComponent(new Date().toISOString())}&deviceId=${encodeURIComponent(settings.deviceId || '')}${tokenParam}`);
-        const authData = await authRes.json();
+        const authUrl = `${url}?since=${encodeURIComponent(new Date().toISOString())}&deviceId=${encodeURIComponent(settings.deviceId || '')}&token=${encodeURIComponent(tokenVal)}`;
+        const authRes = await fetch(authUrl, { cache: 'no-store' });
+        if (!authRes.ok) {
+          throw new Error(`HTTP ${authRes.status}`);
+        }
+        const authText = await authRes.text();
+        let authData;
+        try {
+          authData = JSON.parse(authText);
+        } catch (_) {
+          throw new Error('Invalid response from Apps Script (check deployment access)');
+        }
         if (authData.status !== 'ok') {
           throw new Error(authData.message || 'Unauthorized: invalid or missing sync token');
         }
       } catch (authErr) {
         lastSyncFailed = true;
         updateHeaderSyncStatus();
-        const isUnauth = /unauthorized/i.test(authErr.message || '');
-        showToast(isUnauth ? 'Unauthorized: Invalid Sync Token.' : 'Could not verify Sync Token before pushing.', 'error');
+        const msg = authErr && authErr.message ? authErr.message : 'Could not verify Sync Token before pushing.';
+        showToast(msg, 'error');
         return;
       }
       const payload = {
@@ -5217,10 +5260,25 @@
     }
 
     async function executeFullPull(url) {
+      const tokenVal = (document.getElementById('settingWebhookToken')?.value ?? settings.webhookToken ?? '').trim();
+      settings.webhookToken = tokenVal;
+      if (!tokenVal) {
+        lastSyncFailed = true;
+        updateHeaderSyncStatus();
+        showToast('Unauthorized: invalid or missing sync token', 'error');
+        return;
+      }
+
       try {
-        const tokenParam = settings.webhookToken ? `&token=${encodeURIComponent(settings.webhookToken.trim())}` : '';
-        const res = await fetch(`${url}?mode=full${tokenParam}`);
-        const data = await res.json();
+        const res = await fetch(`${url}?mode=full&token=${encodeURIComponent(tokenVal)}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const rawText = await res.text();
+        let data;
+        try {
+          data = JSON.parse(rawText);
+        } catch (_) {
+          throw new Error('Invalid response from Apps Script (check deployment access)');
+        }
         if (data.status !== 'ok') throw new Error(data.message || 'Pull failed');
         if (Array.isArray(data.products)) {
           products = data.products.map(p => {
@@ -5242,17 +5300,32 @@
       } catch (e) {
         lastSyncFailed = true;
         updateHeaderSyncStatus();
-        const isUnauth = /unauthorized/i.test(e.message || '');
-        showToast(isUnauth ? 'Unauthorized: Invalid Sync Token.' : 'Could not pull from Google Sheet.', 'error');
+        const msg = e && e.message ? e.message : 'Could not pull from Google Sheet.';
+        showToast(msg, 'error');
       }
     }
 
     async function pullDeltaFromCloudWebhook(url, silent = false, postedAt = null) {
+      const tokenVal = (document.getElementById('settingWebhookToken')?.value ?? settings.webhookToken ?? '').trim();
+      settings.webhookToken = tokenVal;
+      if (!tokenVal) {
+        lastSyncFailed = true;
+        updateHeaderSyncStatus();
+        if (!silent) showToast('Unauthorized: invalid or missing sync token', 'error');
+        return;
+      }
+
       try {
         const flushed = await flushPendingSyncQueue(url);
-        const tokenParam = settings.webhookToken ? `&token=${encodeURIComponent(settings.webhookToken.trim())}` : '';
-        const res = await fetch(`${url}?since=${encodeURIComponent(settings.lastSync || '')}&deviceId=${encodeURIComponent(settings.deviceId || '')}${tokenParam}`);
-        const data = await res.json();
+        const res = await fetch(`${url}?since=${encodeURIComponent(settings.lastSync || '')}&deviceId=${encodeURIComponent(settings.deviceId || '')}&token=${encodeURIComponent(tokenVal)}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const rawText = await res.text();
+        let data;
+        try {
+          data = JSON.parse(rawText);
+        } catch (_) {
+          throw new Error('Invalid response from Apps Script (check deployment access)');
+        }
         if (data.status !== 'ok') throw new Error(data.message || 'Delta failed');
         const allEvents = Array.isArray(data.events) ? data.events : [];
         const cutoffMs = postedAt ? new Date(postedAt).getTime() : 0;
@@ -5296,9 +5369,10 @@
       } catch (e) {
         lastSyncFailed = true;
         updateHeaderSyncStatus();
-        const isUnauth = /unauthorized/i.test(e.message || '');
+        const msg = e && e.message ? e.message : 'Could not fetch updates from Google Sheet.';
+        const isUnauth = /unauthorized/i.test(msg);
         if (!silent || isUnauth) {
-          showToast(isUnauth ? 'Unauthorized: Invalid Sync Token.' : 'Could not fetch updates from Google Sheet.', 'error');
+          showToast(msg, 'error');
         }
       }
     }
