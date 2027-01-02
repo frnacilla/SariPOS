@@ -1,7 +1,9 @@
 // ============================================================================
-// SariPOS - Google Apps Script (Code.gs) - v12
+// SariPOS - Google Apps Script (Code.gs) - v9 (Updated)
 // Features:
 //   - Row-level sync (product_upsert, product_delete, sale_upsert, sale_delete)
+//   - Multi-category preservation in Inventory "Category" column
+//   - Preserves "Paid Via Event" in CreditsHistory (Col K)
 //   - Full Push / Pull (full_sync & doGet?mode=full)
 //   - SyncLog with "Vendor / Device" and "Device ID" columns
 //   - Delta Sync (doGet?since=...&deviceId=...) that skips self-originated events
@@ -20,7 +22,7 @@ const TX_HEADERS = [
 
 const CR_HEADERS = [
   'Customer Name', 'Ref ID', 'Timestamp', 'Type', 'Status',
-  'Paid At', 'Amount', 'Profit', 'Items', 'Items (JSON)'
+  'Paid At', 'Amount', 'Profit', 'Items', 'Items (JSON)', 'Paid Via Event'
 ];
 
 const SYNCLOG_HEADERS = [
@@ -82,15 +84,14 @@ function findRowById(sheet, idColIndex, targetId) {
 
 // Converters: App objects -> Spreadsheet rows
 function productToRow(p) {
-  // Store all assigned categories as a comma-separated string in the existing Category column
-  const catsStr = Array.isArray(p.categories) && p.categories.length > 0
-    ? p.categories.join(', ')
+  const catStr = Array.isArray(p.categories) && p.categories.length > 0
+    ? p.categories.map(c => String(c || '').trim()).filter(Boolean).join(', ')
     : (p.category || 'General');
   return [
     sanitizeCell(p.id || ''),
     sanitizeCell(p.sku || ''),
     sanitizeCell(p.name || ''),
-    sanitizeCell(catsStr),
+    sanitizeCell(catStr),
     p.cost ?? 0,
     p.price ?? 0,
     p.stock ?? 0,
@@ -134,7 +135,8 @@ function creditToRow(s) {
     isPay ? (s.total ?? 0) : -(s.total ?? 0),
     s.profit ?? 0,
     sanitizeCell(isPay ? '' : itemsArr.map(i => `${i.name} (${i.qty} ${i.unit || 'pcs'})`).join('; ')),
-    isPay ? '[]' : JSON.stringify(itemsArr)
+    isPay ? '[]' : JSON.stringify(itemsArr),
+    isPay ? '' : (s.paidViaEvent ? 'TRUE' : '')
   ];
 }
 
@@ -316,14 +318,14 @@ function doGet(e) {
       const products = invRows.slice(1).map(r => {
         let loadTiers = [];
         try { loadTiers = r[12] ? JSON.parse(r[12]) : []; } catch (err) {}
-        const rawCats = String(r[3] ?? '').split(',').map(c => c.trim()).filter(Boolean);
-        const categories = rawCats.length > 0 ? rawCats : ['General'];
+        const cats = String(r[3] || 'General').split(',').map(s => s.trim()).filter(Boolean);
+        const finalCats = cats.length > 0 ? cats : ['General'];
         return {
           id: r[0],
           sku: String(r[1] ?? ''),
           name: r[2],
-          category: categories[0],
-          categories,
+          categories: finalCats,
+          category: finalCats[0],
           cost: Number(r[4]) || 0,
           price: Number(r[5]) || 0,
           stock: Number(r[6]) || 0,
@@ -363,6 +365,7 @@ function doGet(e) {
         if (!isPay) {
           try { items = r[9] ? JSON.parse(r[9]) : []; } catch (err) { items = []; }
         }
+        const paidViaEvent = !isPay && (r[10] === true || String(r[10] || '').toUpperCase() === 'TRUE');
         return {
           customerName: r[0],
           id: r[1],
@@ -371,6 +374,7 @@ function doGet(e) {
           paymentMethod: isPay ? 'Credit Payment' : 'Credit (utang)',
           isPaid: isPay ? true : r[4] === 'Paid',
           paidAt: r[5] || '',
+          paidViaEvent: paidViaEvent || undefined,
           total: Math.abs(Number(r[6]) || 0),
           profit: Number(r[7]) || 0,
           items
