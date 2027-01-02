@@ -5244,7 +5244,13 @@
       reader.onload = (e) => {
         try {
           const data = JSON.parse(e.target.result);
-          if (Array.isArray(data.products)) products = data.products;
+          if (Array.isArray(data.products)) {
+            // Normalize legacy single-category products into multi-category format
+            products = data.products.map(p => {
+              const cats = getProductCategories(p);
+              return { ...p, categories: cats, category: cats[0] };
+            });
+          }
           if (Array.isArray(data.sales)) sales = data.sales;
           if (data.settings) settings = { ...settings, ...data.settings };
           saveProducts(); saveSales(); saveSettings();
