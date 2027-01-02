@@ -3456,6 +3456,22 @@
     async function executeFullPush(url) {
       const isCreditTx = (x) => x.paymentMethod === 'Credit (utang)' || x.paymentMethod === 'Store Credit';
       const isPaymentEvent = (x) => x.type === 'credit_payment' || x.paymentMethod === 'Credit Payment';
+      const tokenVal = (settings.webhookToken || '').trim();
+      try {
+        // Pre-flight GET check so invalid Sync Token is caught before no-cors POST
+        const tokenParam = tokenVal ? `&token=${encodeURIComponent(tokenVal)}` : '';
+        const authRes = await fetch(`${url}?since=${encodeURIComponent(new Date().toISOString())}&deviceId=${encodeURIComponent(settings.deviceId || '')}${tokenParam}`);
+        const authData = await authRes.json();
+        if (authData.status !== 'ok') {
+          throw new Error(authData.message || 'Unauthorized: invalid or missing sync token');
+        }
+      } catch (authErr) {
+        lastSyncFailed = true;
+        updateHeaderSyncStatus();
+        const isUnauth = /unauthorized/i.test(authErr.message || '');
+        showToast(isUnauth ? 'Unauthorized: Invalid Sync Token.' : 'Could not verify Sync Token before pushing.', 'error');
+        return;
+      }
       const payload = {
         version: 5,
         action: 'full_sync',
@@ -3463,7 +3479,7 @@
         storeName: settings.storeName,
         vendorDevice: settings.vendorDevice || '',
         deviceId: settings.deviceId || '',
-        token: (settings.webhookToken || '').trim(),
+        token: tokenVal,
         customCategories: Array.isArray(settings.customCategories) ? settings.customCategories : [],
         products,
         sales: {
@@ -3484,6 +3500,86 @@
         lastSyncFailed = true;
         updateHeaderSyncStatus();
         showToast('Network error while pushing.', 'error');
+      }
+    }
+
+    async function executeFullPull(url) {
+      try {
+        const tokenParam = settings.webhookToken ? `&token=${encodeURIComponent(settings.webhookToken.trim())}` : '';
+        const res = await fetch(`${url}?mode=full${tokenParam}`);
+        const data = await res.json();
+        if (data.status !== 'ok') throw new Error(data.message || 'Pull failed');
+        if (Array.isArray(data.products)) products = data.products;
+        if (Array.isArray(data.customCategories)) settings.customCategories = data.customCategories;
+        const txLog = Array.isArray(data.transactionLog) ? data.transactionLog : [];
+        const crHist = Array.isArray(data.creditsHistory) ? data.creditsHistory : [];
+        sales = [...txLog, ...crHist].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+        lastSyncFailed = false;
+        settings.lastSync = data.serverTime || new Date().toISOString();
+        saveProducts(); saveSales(); saveSettings();
+        updateCategoryDatalist(); updateLastSyncBadge();
+        syncCartWithProducts();
+        renderPOS(); renderInventory(); renderSales(); renderCart();
+        showToast('Pulled latest data from Google Sheet!');
+      } catch (e) {
+        lastSyncFailed = true;
+        updateHeaderSyncStatus();
+        const isUnauth = /unauthorized/i.test(e.message || '');
+        showToast(isUnauth ? 'Unauthorized: Invalid Sync Token.' : 'Could not pull from Google Sheet.', 'error');
+      }
+    }
+
+    async function pullDeltaFromCloudWebhook(url, silent = false, postedAt = null) {
+      try {
+        const flushed = await flushPendingSyncQueue(url);
+        const tokenParam = settings.webhookToken ? `&token=${encodeURIComponent(settings.webhookToken.trim())}` : '';
+        const res = await fetch(`${url}?since=${encodeURIComponent(settings.lastSync || '')}&deviceId=${encodeURIComponent(settings.deviceId || '')}${tokenParam}`);
+        const data = await res.json();
+        if (data.status !== 'ok') throw new Error(data.message || 'Delta failed');
+        const allEvents = Array.isArray(data.events) ? data.events : [];
+        const cutoffMs = postedAt ? new Date(postedAt).getTime() : 0;
+        const events = allEvents.filter(ev => {
+          if (ev.deviceId && settings.deviceId && ev.deviceId === settings.deviceId) {
+            if (!cutoffMs || new Date(ev.syncAt).getTime() <= cutoffMs + 5000) return false;
+          }
+          return true;
+        });
+        events.forEach(ev => {
+          if (ev.action === 'categories_sync' && ev.payload && Array.isArray(ev.payload.customCategories)) {
+            settings.customCategories = ev.payload.customCategories;
+          } else if (ev.table === 'Inventory') {
+            if (ev.action === 'product_delete' && ev.recordId) products = products.filter(p => p.id !== ev.recordId);
+            else if (ev.action === 'product_upsert' && ev.payload) {
+              const idx = products.findIndex(p => p.id === ev.payload.id);
+              if (idx !== -1) products[idx] = ev.payload; else products.push(ev.payload);
+            }
+          } else if (ev.table === 'TransactionLog' || ev.table === 'CreditsHistory') {
+            if (ev.action === 'sale_delete' && ev.recordId) sales = sales.filter(s => s.id !== ev.recordId);
+            else if (ev.action === 'sale_upsert' && ev.payload) {
+              const idx = sales.findIndex(s => s.id === ev.payload.id);
+              if (idx !== -1) sales[idx] = ev.payload; else sales.unshift(ev.payload);
+            }
+          }
+        });
+        lastSyncFailed = false;
+        settings.lastSync = data.serverTime || new Date().toISOString();
+        saveProducts(); saveSales(); saveSettings();
+        updateCategoryDatalist(); updateLastSyncBadge();
+        syncCartWithProducts();
+        renderPOS(); renderInventory(); renderSales(); renderCart();
+        if (!silent || events.length > 0 || flushed > 0) {
+          const msg = flushed > 0
+            ? `Pushed ${flushed} queued & synced ${events.length} update(s)!`
+            : (events.length ? `Synced ${events.length} update(s)!` : 'Already up to date!');
+          showToast(msg);
+        }
+      } catch (e) {
+        lastSyncFailed = true;
+        updateHeaderSyncStatus();
+        const isUnauth = /unauthorized/i.test(e.message || '');
+        if (!silent || isUnauth) {
+          showToast(isUnauth ? 'Unauthorized: Invalid Sync Token.' : 'Could not fetch updates from Google Sheet.', 'error');
+        }
       }
     }
 
