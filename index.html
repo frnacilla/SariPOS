@@ -992,8 +992,6 @@
             <input type="file" accept="image/*" class="hidden" onchange="scanBarcodeFromFile(event)" />
           </label>
         </div>
-
-        <div id="scannerResultBox" class="hidden"></div>
       </div>
     </div>
   </div>
@@ -1478,7 +1476,6 @@
     let html5QrCode = null;
     let isScannerRunning = false;
     let isScannerPaused = false;
-    let lastScannedProductId = null;
     let scannerMode = 'pos';
 
     let activeStockProductId = null;
@@ -2743,11 +2740,9 @@
       const modal = document.getElementById('scannerModal');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
-      document.getElementById('scannerResultBox').classList.add('hidden');
       document.getElementById('scannerPlaceholder').classList.add('hidden');
       const camWrap = document.getElementById('scannerCameraWrap');
       if (camWrap) camWrap.classList.remove('hidden');
-      lastScannedProductId = null;
       startCameraScanner();
     }
 
@@ -2845,14 +2840,6 @@
       }
     }
 
-    async function rescanQR() {
-      lastScannedProductId = null;
-      document.getElementById('scannerResultBox').classList.add('hidden');
-      const camWrap = document.getElementById('scannerCameraWrap');
-      if (camWrap) camWrap.classList.remove('hidden');
-      await startCameraScanner();
-    }
-
     function handleScanResult(code) {
       if (!code) return;
       if (scannerMode === 'webhookUrl') {
@@ -2912,6 +2899,7 @@
             renderPOSProducts();
           }
           addToCart(prod.id);
+          showToast(`Scanned: ${prod.name}`);
         }
       } else {
         if (posSearchEl) posSearchEl.value = code;
@@ -2919,13 +2907,6 @@
         renderPOSProducts();
         showToast(`No product found for barcode: ${code}`, 'error');
       }
-    }
-
-    async function addScannedItemToCart() {
-      if (!lastScannedProductId) return;
-      const id = lastScannedProductId;
-      await closeScannerModal();
-      addToCart(id);
     }
 
     function openCheckoutModal() {
@@ -5145,11 +5126,17 @@
     }
 
     function updateInventoryAlertDots() {
-      const hasLow = getLowStockItems().length > 0;
+      const lowCount = getLowStockItems().length;
+      const hasLow = lowCount > 0;
       const navDot = document.getElementById('navInvDot');
       const mnavDot = document.getElementById('mnavInvDot');
+      const restockBadge = document.getElementById('restockCountBadge');
       if (navDot) navDot.classList.toggle('hidden', !hasLow);
       if (mnavDot) mnavDot.classList.toggle('hidden', !hasLow);
+      if (restockBadge) {
+        restockBadge.textContent = lowCount > 99 ? '99+' : String(lowCount);
+        restockBadge.classList.toggle('hidden', !hasLow);
+      }
     }
 
     async function executeFullPull(url) {
@@ -5158,7 +5145,12 @@
         const res = await fetch(`${url}?mode=full${tokenParam}`);
         const data = await res.json();
         if (data.status !== 'ok') throw new Error(data.message || 'Pull failed');
-        if (Array.isArray(data.products)) products = data.products;
+        if (Array.isArray(data.products)) {
+          products = data.products.map(p => {
+            const cats = getProductCategories(p);
+            return { ...p, categories: cats, category: cats[0] };
+          });
+        }
         if (Array.isArray(data.customCategories)) settings.customCategories = data.customCategories;
         const txLog = Array.isArray(data.transactionLog) ? data.transactionLog : [];
         const crHist = Array.isArray(data.creditsHistory) ? data.creditsHistory : [];
@@ -5199,8 +5191,10 @@
           } else if (ev.table === 'Inventory') {
             if (ev.action === 'product_delete' && ev.recordId) products = products.filter(p => p.id !== ev.recordId);
             else if (ev.action === 'product_upsert' && ev.payload) {
-              const idx = products.findIndex(p => p.id === ev.payload.id);
-              if (idx !== -1) products[idx] = ev.payload; else products.push(ev.payload);
+              const cats = getProductCategories(ev.payload);
+              const normalized = { ...ev.payload, categories: cats, category: cats[0] };
+              const idx = products.findIndex(p => p.id === normalized.id);
+              if (idx !== -1) products[idx] = normalized; else products.push(normalized);
             }
           } else if (ev.table === 'TransactionLog' || ev.table === 'CreditsHistory') {
             if (ev.action === 'sale_delete' && ev.recordId) sales = sales.filter(s => s.id !== ev.recordId);
@@ -5272,6 +5266,9 @@
           document.getElementById('settingStoreName').value = settings.storeName;
           const v = document.getElementById('settingVendorDevice');
           if (v) v.value = settings.vendorDevice || '';
+          const currencySelect = document.getElementById('settingCurrency');
+          if (currencySelect) currencySelect.value = settings.currency || 'PHP';
+          applyCurrencySymbols();
           document.getElementById('settingWebhookUrl').value = settings.webhookUrl || '';
           const tok = document.getElementById('settingWebhookToken');
           if (tok) tok.value = settings.webhookToken || '';
