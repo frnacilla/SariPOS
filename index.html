@@ -1225,7 +1225,7 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL: SHARE HASHED TOKEN QR CODE ==================== -->
+  <!-- ==================== MODAL: SHARE SYNC TOKEN QR CODE ==================== -->
   <div id="tokenQrModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[60] hidden items-center justify-center overflow-y-auto p-3 sm:p-4">
     <div class="bg-white rounded-2xl w-full max-w-xs max-h-[90dvh] overflow-y-auto p-5 shadow-2xl text-center space-y-4">
       <div class="flex items-start justify-between gap-2 text-left">
@@ -1234,8 +1234,8 @@
             <i class="fa-solid fa-key"></i>
           </div>
           <div>
-            <h3 class="font-bold text-slate-900 text-sm">Sync Token QR (SHA-256)</h3>
-            <p class="text-[11px] text-slate-500">Hashed locally before generating QR</p>
+            <h3 class="font-bold text-slate-900 text-sm">Sync Token QR</h3>
+            <p class="text-[11px] text-slate-500">Scan on another device to sync</p>
           </div>
         </div>
         <button type="button" onclick="closeTokenQrModal()" class="text-slate-400 hover:text-slate-600 p-1">
@@ -1248,7 +1248,7 @@
       <p id="tokenQrHashText" class="text-[10px] font-mono text-slate-500 break-all bg-slate-50 px-2.5 py-2 rounded-lg border border-slate-100"></p>
       <div class="flex gap-2">
         <button type="button" onclick="copyTokenHash()" class="flex-1 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center gap-1.5 transition">
-          <i class="fa-solid fa-copy"></i> Copy Hash
+          <i class="fa-solid fa-copy"></i> Copy Token
         </button>
         <button type="button" onclick="closeTokenQrModal()" class="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">Close</button>
       </div>
@@ -3340,28 +3340,19 @@
       btn.classList.toggle('hidden', !input.value.trim());
     }
 
-    async function sha256Hex(text) {
-      if (window.crypto && crypto.subtle) {
-        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-      }
-      return text;
-    }
-
     async function openTokenQrModal() {
       const raw = (document.getElementById('settingWebhookToken')?.value || '').trim();
       if (!raw) return;
-      const hashed = await sha256Hex(raw);
       const container = document.getElementById('tokenQrCanvas');
       if (container) {
         container.innerHTML = '';
         if (typeof QRCode !== 'undefined') {
-          new QRCode(container, { text: hashed, width: 192, height: 192, correctLevel: QRCode.CorrectLevel.M });
+          new QRCode(container, { text: raw, width: 192, height: 192, correctLevel: QRCode.CorrectLevel.M });
         } else {
           container.innerHTML = '<p class="text-[11px] text-slate-500 text-center">QR library unavailable offline.</p>';
         }
       }
-      document.getElementById('tokenQrHashText').textContent = hashed;
+      document.getElementById('tokenQrHashText').textContent = '•••••••••••• (Hidden for privacy)';
       const modal = document.getElementById('tokenQrModal');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
@@ -3374,13 +3365,13 @@
     }
 
     function copyTokenHash() {
-      const text = document.getElementById('tokenQrHashText')?.textContent || '';
-      if (!text) return;
+      const raw = (document.getElementById('settingWebhookToken')?.value || '').trim();
+      if (!raw) return;
       const tmp = document.createElement('textarea');
-      tmp.value = text;
+      tmp.value = raw;
       document.body.appendChild(tmp);
       tmp.select();
-      try { document.execCommand('copy'); showToast('Token hash copied!'); } catch (e) {}
+      try { document.execCommand('copy'); showToast('Sync Token copied!'); } catch (e) {}
       tmp.remove();
     }
 
