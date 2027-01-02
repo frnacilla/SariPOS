@@ -636,7 +636,7 @@
               <h2 class="font-bold text-slate-900">CSV Credit Ledger Export</h2>
             </div>
             <p class="text-xs text-slate-500 leading-relaxed">
-              Export all Outstanding Credit (utang) entries and payment events grouped by customer.
+              Export all Outstanding Credit entries and payment events grouped by customer.
             </p>
             <div class="flex flex-wrap gap-2 pt-1">
               <button onclick="exportCreditCSV()" class="w-full bg-amber-600 hover:bg-amber-700 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2">
@@ -1039,11 +1039,11 @@
             <i class="fa-solid fa-credit-card text-base text-violet-500"></i> Card
           </button>
           <button type="button" onclick="selectPaymentMethod('Credit (utang)')" class="pay-method-btn py-2.5 rounded-xl border-2 text-xs font-bold flex flex-col items-center gap-1 transition">
-            <i class="fa-solid fa-book-open text-base text-amber-500"></i> Credit (utang)
+            <i class="fa-solid fa-book-open text-base text-amber-500"></i> Credit
           </button>
         </div>
         <div id="creditCustomerSection" class="hidden space-y-1.5 bg-amber-50 border border-amber-200 rounded-xl p-3">
-          <label for="creditCustomerName" class="block text-xs font-bold text-amber-900">Customer Name (Credit / Utang) *</label>
+          <label for="creditCustomerName" class="block text-xs font-bold text-amber-900">Customer Name (Credit) *</label>
           <input id="creditCustomerName" type="text" list="creditCustomerOptions" placeholder="e.g., Juan Dela Cruz"
             class="w-full px-3 py-2 bg-white border border-amber-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500" />
           <datalist id="creditCustomerOptions"></datalist>
@@ -1159,7 +1159,7 @@
   <div id="receiptModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center overflow-y-auto p-3 sm:p-4">
     <div class="bg-white rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
       <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 no-print">
-        <h3 class="font-bold text-slate-900 text-sm">Receipt</h3>
+        <h3 id="receiptModalTitle" class="font-bold text-slate-900 text-sm">Receipt</h3>
         <button type="button" onclick="closeReceiptModal()" class="text-slate-400 hover:text-slate-600 p-1">
           <i class="fa-solid fa-xmark text-lg"></i>
         </button>
@@ -1526,7 +1526,11 @@
     function getEffectiveUnitPrice(p) { return (p.pricingType === 'bundle' && p.bundleQty > 0) ? p.price / p.bundleQty : p.price; }
     function getEffectiveUnitCost(p) { return (p.pricingType === 'bundle' && p.bundleQty > 0) ? p.cost / p.bundleQty : p.cost; }
     function getLoadTotalStock(p) { return Number(p?.stock) || 0; }
-    function formatPaymentMethodLabel(method) { return method === 'GCash/QR' ? 'E-Pay (GCash/QR)' : (method || 'Cash'); }
+    function formatPaymentMethodLabel(method) {
+      if (method === 'GCash/QR') return 'E-Pay (GCash/QR)';
+      if (method === 'Credit (utang)' || method === 'Store Credit') return 'Credit';
+      return method || 'Cash';
+    }
     function escapeHTML(str) {
       return String(str ?? '')
         .replace(/&/g, '&amp;')
@@ -2749,7 +2753,7 @@
       const { subtotal, discount, total } = getCartTotals();
       const isCredit = selectedPaymentMethod === 'Credit (utang)' || selectedPaymentMethod === 'Store Credit';
       const customerName = isCredit ? document.getElementById('creditCustomerName').value.trim() : '';
-      if (isCredit && !customerName) return showToast('Please enter the customer name for Credit (utang).', 'error');
+      if (isCredit && !customerName) return showToast('Please enter the customer name for Credit.', 'error');
       const tendered = selectedPaymentMethod === 'Cash' ? (parseFloat(document.getElementById('cashTenderedInput').value) || 0) : (isCredit ? 0 : total);
       if (selectedPaymentMethod === 'Cash' && tendered < total - 0.009) return showToast('Cash tendered is less than the total due.', 'error');
       const costTotal = cart.reduce((s, i) => s + (i.cost * i.qty), 0);
@@ -2775,18 +2779,24 @@
 
     function showReceipt(sale) {
       currentReceiptSale = sale;
+      const titleEl = document.getElementById('receiptModalTitle');
+      if (titleEl) titleEl.textContent = 'Receipt';
       const d = new Date(sale.timestamp);
       const isCredit = sale.paymentMethod === 'Credit (utang)' || sale.paymentMethod === 'Store Credit';
+      const isPayment = sale.type === 'credit_payment' || sale.paymentMethod === 'Credit Payment';
+      const itemsHtml = isPayment && (!sale.items || sale.items.length === 0)
+        ? `<div class="flex justify-between gap-2"><div class="min-w-0"><p class="truncate font-semibold text-emerald-700">Payment Received · ${escapeHTML(sale.customerName || 'Customer')}</p><p class="text-[10px] text-slate-500">Credit Payment (${escapeHTML(sale.id)})</p></div><span class="font-semibold shrink-0 text-emerald-700">${fmtPHP(sale.total)}</span></div>`
+        : (sale.items || []).map(i => `<div class="flex justify-between gap-2"><div class="min-w-0"><p class="truncate font-semibold">${escapeHTML(i.name)}</p><p class="text-[10px] text-slate-500">${i.pricingType === 'load' ? `Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)}` : `${fmtQty(i.qty)} ${escapeHTML(i.unit || 'pcs')} × ${fmtPHP(i.price)}`}</p></div><span class="font-semibold shrink-0">${fmtPHP(i.price * i.qty)}</span></div>`).join('');
       document.getElementById('receiptPrintArea').innerHTML = `
         <div class="text-center border-b border-dashed border-slate-300 pb-3 mb-3">
           <h2 class="font-bold text-base text-slate-900">${escapeHTML(settings.storeName)}</h2>
-          <p class="text-[11px] text-slate-500">Official POS Receipt (Offline)</p>
+          <p class="text-[11px] text-slate-500">${isPayment ? 'Official Payment Receipt (Offline)' : 'Official POS Receipt (Offline)'}</p>
           <p class="mt-1">${d.toLocaleDateString()} ${d.toLocaleTimeString()}</p>
           <p class="font-bold">Ref: ${escapeHTML(sale.id)}</p>
-          ${isCredit && sale.customerName ? `<p class="font-bold text-amber-700 mt-0.5">Customer: ${escapeHTML(sale.customerName)}</p>` : ''}
+          ${(isCredit || isPayment) && sale.customerName ? `<p class="font-bold ${isPayment ? 'text-emerald-700' : 'text-amber-700'} mt-0.5">Customer: ${escapeHTML(sale.customerName)}</p>` : ''}
         </div>
         <div class="space-y-1.5 border-b border-dashed border-slate-300 pb-3 mb-3">
-          ${(sale.items || []).map(i => `<div class="flex justify-between gap-2"><div class="min-w-0"><p class="truncate font-semibold">${escapeHTML(i.name)}</p><p class="text-[10px] text-slate-500">${i.pricingType === 'load' ? `Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)}` : `${fmtQty(i.qty)} ${escapeHTML(i.unit || 'pcs')} × ${fmtPHP(i.price)}`}</p></div><span class="font-semibold shrink-0">${fmtPHP(i.price * i.qty)}</span></div>`).join('')}
+          ${itemsHtml}
         </div>
         <div class="space-y-1 border-b border-dashed border-slate-300 pb-3 mb-3">
           <div class="flex justify-between"><span>Subtotal</span><span>${fmtPHP(sale.subtotal)}</span></div>
@@ -2794,10 +2804,114 @@
           <div class="flex justify-between font-bold text-sm pt-1"><span>TOTAL</span><span>${fmtPHP(sale.total)}</span></div>
         </div>
         <div class="space-y-1 text-[11px]">
-          <div class="flex justify-between"><span>Method</span><span class="font-semibold">${escapeHTML(sale.paymentMethod)}${isCredit ? (sale.isPaid ? ' (Paid)' : ' (Unpaid)') : ''}</span></div>
+          <div class="flex justify-between"><span>Method</span><span class="font-semibold">${escapeHTML(formatPaymentMethodLabel(sale.paymentMethod))}${isCredit ? (sale.isPaid ? ' (Paid)' : ' (Unpaid)') : ''}</span></div>
           ${isCredit ? '' : `<div class="flex justify-between"><span>Tendered</span><span>${fmtPHP(sale.tendered)}</span></div><div class="flex justify-between font-bold"><span>Change</span><span>${fmtPHP(sale.change)}</span></div>`}
         </div>
-        <p class="text-center text-[10px] text-slate-400 mt-4">Thank you for your purchase!</p>`;
+        <p class="text-center text-[10px] text-slate-400 mt-4">${isPayment ? 'Thank you for your payment!' : 'Thank you for your purchase!'}</p>`;
+      const modal = document.getElementById('receiptModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function showCustomerCreditReceipt(customerName) {
+      const isCreditTx = (x) => x.paymentMethod === 'Credit (utang)' || x.paymentMethod === 'Store Credit';
+      const isPaymentEvent = (x) => x.type === 'credit_payment' || x.paymentMethod === 'Credit Payment';
+      const targetName = (customerName || 'Unknown Customer').trim();
+      const filteredSales = sales.filter(x => isWithinSalesDateFilter(x.timestamp));
+      const allCreditTxs = filteredSales
+        .filter(tx => isCreditTx(tx) && (tx.customerName || 'Unknown Customer').trim() === targetName)
+        .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+      const unpaidTxs = allCreditTxs.filter(tx => !tx.isPaid);
+      const isSettled = unpaidTxs.length === 0;
+      const displayTxs = isSettled ? allCreditTxs : unpaidTxs;
+      const payments = filteredSales
+        .filter(tx => isPaymentEvent(tx) && (tx.customerName || 'Unknown Customer').trim() === targetName)
+        .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+
+      const totalCredit = displayTxs.reduce((s, t) => s + (Number(t.total) || 0), 0);
+      const totalPayments = payments.reduce((s, p) => s + (Number(p.total) || 0), 0);
+      const netBalance = isSettled ? 0 : Math.max(0, Number((totalCredit - totalPayments).toFixed(2)));
+      const now = new Date();
+
+      currentReceiptSale = {
+        type: 'credit_statement',
+        id: 'STMT-' + Date.now().toString().slice(-6),
+        timestamp: now.toISOString(),
+        customerName: targetName,
+        isSettled,
+        unpaidTxs: displayTxs,
+        payments,
+        totalUnpaidCredit: totalCredit,
+        totalPayments,
+        total: netBalance
+      };
+
+      const titleEl = document.getElementById('receiptModalTitle');
+      if (titleEl) titleEl.textContent = isSettled ? 'Credits Receipt (Paid)' : 'Credits Receipt (Unpaid)';
+
+      const txSectionsHtml = displayTxs.length === 0
+        ? `<p class="text-center text-[11px] text-slate-400 py-2">No ${isSettled ? 'paid' : 'unpaid'} transactions in this range.</p>`
+        : displayTxs.map(tx => {
+            const td = new Date(tx.timestamp);
+            const tdStr = `${td.toLocaleDateString()} ${td.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+            return `
+              <div class="pt-1.5">
+                <div class="flex justify-between items-start gap-2 ${isSettled ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'} px-2 py-1 rounded text-[10px] font-bold mb-1">
+                  <span class="truncate">Ref: ${escapeHTML(tx.id)} · ${tdStr}${isSettled ? ' · Paid' : ''}</span>
+                  <span class="shrink-0 ${isSettled ? 'text-emerald-900' : 'text-slate-900'}">${fmtPHP(tx.total)}</span>
+                </div>
+                <div class="space-y-1 pl-1">
+                  ${(tx.items || []).map(i => `
+                    <div class="flex justify-between gap-2">
+                      <div class="min-w-0">
+                        <p class="truncate font-semibold">${escapeHTML(i.name)}</p>
+                        <p class="text-[10px] text-slate-500">${i.pricingType === 'load' ? `Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)}` : `${fmtQty(i.qty)} ${escapeHTML(i.unit || 'pcs')} × ${fmtPHP(i.price)}`}</p>
+                      </div>
+                      <span class="font-semibold shrink-0">${fmtPHP(i.price * i.qty)}</span>
+                    </div>
+                  `).join('')}
+                  ${tx.discount > 0 ? `<div class="flex justify-between text-[10px] text-rose-600"><span>Discount</span><span>-${fmtPHP(tx.discount)}</span></div>` : ''}
+                </div>
+              </div>`;
+          }).join('');
+
+      const paymentsHtml = payments.length > 0 ? `
+        <div class="border-t border-dashed border-slate-300 pt-2 mt-2">
+          <p class="text-[10px] font-bold uppercase text-emerald-700 mb-1">Payments Applied</p>
+          <div class="space-y-1 pl-1">
+            ${payments.map(p => {
+              const pd = new Date(p.timestamp);
+              const pdStr = `${pd.toLocaleDateString()} ${pd.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+              return `
+                <div class="flex justify-between gap-2 text-emerald-700">
+                  <div class="min-w-0">
+                    <p class="truncate font-semibold">Payment Received (${escapeHTML(p.id)})</p>
+                    <p class="text-[10px] text-emerald-600/80">${pdStr}</p>
+                  </div>
+                  <span class="font-bold shrink-0">-${fmtPHP(p.total)}</span>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>` : '';
+
+      document.getElementById('receiptPrintArea').innerHTML = `
+        <div class="text-center border-b border-dashed border-slate-300 pb-3 mb-3">
+          <h2 class="font-bold text-base text-slate-900">${escapeHTML(settings.storeName)}</h2>
+          <p class="text-[11px] font-bold ${isSettled ? 'text-emerald-700' : 'text-amber-700'}">${isSettled ? 'Credits Receipt (Paid Statement)' : 'Credits Receipt (Unpaid Statement)'}</p>
+          <p class="mt-1">${now.toLocaleDateString()} ${now.toLocaleTimeString()}</p>
+          <p class="font-bold text-slate-900 mt-0.5">Customer: ${escapeHTML(targetName)}</p>
+        </div>
+        <div class="space-y-2 border-b border-dashed border-slate-300 pb-3 mb-3">
+          ${txSectionsHtml}
+          ${paymentsHtml}
+        </div>
+        <div class="space-y-1 border-b border-dashed border-slate-300 pb-3 mb-3">
+          <div class="flex justify-between"><span>${isSettled ? 'Total Paid Credit' : 'Total Unpaid Credit'}</span><span>${fmtPHP(totalCredit)}</span></div>
+          <div class="flex justify-between text-emerald-700"><span>Total Payments Applied</span><span>-${fmtPHP(totalPayments)}</span></div>
+          <div class="flex justify-between font-bold text-sm pt-1 ${isSettled ? 'text-emerald-700' : 'text-amber-700'}"><span>NET BALANCE DUE</span><span>${fmtPHP(netBalance)}</span></div>
+        </div>
+        <p class="text-center text-[10px] text-slate-400 mt-4">Thank you for your patronage!</p>`;
+
       const modal = document.getElementById('receiptModal');
       modal.classList.remove('hidden');
       modal.classList.add('flex');
@@ -2806,13 +2920,178 @@
     function downloadReceiptImage() {
       const sale = currentReceiptSale;
       if (!sale) return;
+      if (sale.type === 'credit_statement') {
+        const w = 440;
+        const pad = 28;
+        const lineH = 22;
+        const d = new Date(sale.timestamp);
+        const isSettled = Boolean(sale.isSettled);
+        const unpaidTxs = Array.isArray(sale.unpaidTxs) ? sale.unpaidTxs : [];
+        const payments = Array.isArray(sale.payments) ? sale.payments : [];
+        let estH = 260;
+        unpaidTxs.forEach(tx => {
+          estH += 30 + ((tx.items || []).length * 40) + (tx.discount > 0 ? 18 : 0);
+        });
+        if (payments.length > 0) estH += 28 + payments.length * 38;
+        estH += 100;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = Math.max(400, estH);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        let y = 38;
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 20px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(settings.storeName || 'SariPOS', w / 2, y);
+        y += 22;
+        ctx.fillStyle = isSettled ? '#047857' : '#b45309';
+        ctx.font = 'bold 12px monospace';
+        ctx.fillText(isSettled ? 'Credits Receipt (Paid Statement)' : 'Credits Receipt (Unpaid Statement)', w / 2, y);
+        y += 18;
+        ctx.fillStyle = '#334155';
+        ctx.font = '12px monospace';
+        ctx.fillText(`${d.toLocaleDateString()} ${d.toLocaleTimeString()}`, w / 2, y);
+        y += 18;
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 13px monospace';
+        ctx.fillText(`Customer: ${sale.customerName}`, w / 2, y);
+
+        const drawDashed = (yy) => {
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(pad, yy);
+          ctx.lineTo(w - pad, yy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        };
+
+        y += 16;
+        drawDashed(y);
+        y += 20;
+
+        unpaidTxs.forEach(tx => {
+          const td = new Date(tx.timestamp);
+          const tdStr = `${td.toLocaleDateString()} ${td.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+          ctx.fillStyle = isSettled ? '#ecfdf5' : '#f1f5f9';
+          ctx.fillRect(pad, y - 13, w - pad * 2, 20);
+          ctx.textAlign = 'left';
+          ctx.fillStyle = isSettled ? '#065f46' : '#334155';
+          ctx.font = 'bold 11px monospace';
+          ctx.fillText(`Ref: ${tx.id} · ${tdStr}${isSettled ? ' · Paid' : ''}`.slice(0, 40), pad + 4, y);
+          ctx.textAlign = 'right';
+          ctx.fillStyle = isSettled ? '#064e3b' : '#0f172a';
+          ctx.fillText(fmtPHP(tx.total), w - pad - 4, y);
+          y += 22;
+
+          (tx.items || []).forEach(i => {
+            const lineTotal = fmtPHP(i.price * i.qty);
+            const name = String(i.name || '').slice(0, 30);
+            const sub = i.pricingType === 'load'
+              ? `Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)}`
+              : `${fmtQty(i.qty)} ${i.unit || 'pcs'} x ${fmtPHP(i.price)}`;
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 12px monospace';
+            ctx.fillText(name, pad + 4, y);
+            ctx.textAlign = 'right';
+            ctx.fillText(lineTotal, w - pad, y);
+            y += 15;
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#64748b';
+            ctx.font = '10px monospace';
+            ctx.fillText(sub, pad + 4, y);
+            y += 22;
+          });
+          if (tx.discount > 0) {
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#e11d48';
+            ctx.font = '11px monospace';
+            ctx.fillText('Discount', pad + 4, y);
+            ctx.textAlign = 'right';
+            ctx.fillText(`-${fmtPHP(tx.discount)}`, w - pad, y);
+            y += 18;
+          }
+          y += 6;
+        });
+
+        if (payments.length > 0) {
+          drawDashed(y);
+          y += 18;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#047857';
+          ctx.font = 'bold 11px monospace';
+          ctx.fillText('PAYMENTS APPLIED', pad, y);
+          y += 18;
+          payments.forEach(p => {
+            const pd = new Date(p.timestamp);
+            const pdStr = `${pd.toLocaleDateString()} ${pd.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#047857';
+            ctx.font = 'bold 12px monospace';
+            ctx.fillText(`Payment Received (${p.id})`.slice(0, 32), pad + 4, y);
+            ctx.textAlign = 'right';
+            ctx.fillText(`-${fmtPHP(p.total)}`, w - pad, y);
+            y += 15;
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#059669';
+            ctx.font = '10px monospace';
+            ctx.fillText(pdStr, pad + 4, y);
+            y += 22;
+          });
+        }
+
+        drawDashed(y);
+        y += 22;
+
+        const drawRow = (label, val, bold = false, color = '#1e293b') => {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = color;
+          ctx.font = `${bold ? 'bold 15px' : '12px'} monospace`;
+          ctx.fillText(label, pad, y);
+          ctx.textAlign = 'right';
+          ctx.fillText(val, w - pad, y);
+          y += lineH;
+        };
+
+        drawRow(isSettled ? 'Total Paid Credit' : 'Total Unpaid Credit', fmtPHP(sale.totalUnpaidCredit));
+        drawRow('Total Payments Applied', `-${fmtPHP(sale.totalPayments)}`, false, '#047857');
+        y += 4;
+        drawRow('NET BALANCE DUE', fmtPHP(sale.total), true, isSettled ? '#047857' : '#b45309');
+        drawDashed(y - 6);
+        y += 16;
+
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '11px monospace';
+        ctx.fillText('Thank you for your patronage!', w / 2, y);
+
+        const a = document.createElement('a');
+        a.href = canvas.toDataURL('image/png');
+        const safeFileName = String(sale.customerName || 'customer').replace(/[^a-z0-9]/gi, '_').toLowerCase();
+        a.download = `credits_receipt_${safeFileName}_${d.toISOString().slice(0, 10)}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast('Credits receipt image saved!');
+        return;
+      }
+
       const d = new Date(sale.timestamp);
       const isCredit = sale.paymentMethod === 'Credit (utang)' || sale.paymentMethod === 'Store Credit';
-      const items = Array.isArray(sale.items) ? sale.items : [];
+      const isPayment = sale.type === 'credit_payment' || sale.paymentMethod === 'Credit Payment';
+      const items = isPayment && (!Array.isArray(sale.items) || sale.items.length === 0)
+        ? [{ name: `Payment Received · ${sale.customerName || 'Customer'}`, qty: 1, price: sale.total, unit: 'payment', isPaymentEntry: true, refId: sale.id }]
+        : (Array.isArray(sale.items) ? sale.items : []);
       const w = 440;
       const pad = 28;
       const lineH = 22;
-      let estH = 295 + items.length * 42 + (isCredit && sale.customerName ? 20 : 0) + (sale.discount > 0 ? 22 : 0) + (isCredit ? 0 : 44);
+      let estH = 295 + items.length * 42 + ((isCredit || isPayment) && sale.customerName ? 20 : 0) + (sale.discount > 0 ? 22 : 0) + (isCredit ? 0 : 44);
       const canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = Math.max(380, estH);
@@ -2828,16 +3107,16 @@
       y += 22;
       ctx.fillStyle = '#64748b';
       ctx.font = '12px monospace';
-      ctx.fillText('Official POS Receipt (Offline)', w / 2, y);
+      ctx.fillText(isPayment ? 'Official Payment Receipt (Offline)' : 'Official POS Receipt (Offline)', w / 2, y);
       y += 18;
       ctx.fillStyle = '#334155';
       ctx.fillText(`${d.toLocaleDateString()} ${d.toLocaleTimeString()}`, w / 2, y);
       y += 18;
       ctx.font = 'bold 13px monospace';
       ctx.fillText(`Ref: ${sale.id}`, w / 2, y);
-      if (isCredit && sale.customerName) {
+      if ((isCredit || isPayment) && sale.customerName) {
         y += 18;
-        ctx.fillStyle = '#b45309';
+        ctx.fillStyle = isPayment ? '#047857' : '#b45309';
         ctx.fillText(`Customer: ${sale.customerName}`, w / 2, y);
       }
 
@@ -2858,12 +3137,14 @@
 
       items.forEach(i => {
         const lineTotal = fmtPHP(i.price * i.qty);
-        const name = String(i.name || '').slice(0, 30);
-        const sub = i.pricingType === 'load'
-          ? `Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)}`
-          : `${fmtQty(i.qty)} ${i.unit || 'pcs'} x ${fmtPHP(i.price)}`;
+        const name = String(i.name || '').slice(0, 32);
+        const sub = i.isPaymentEntry
+          ? `Credit Payment (${i.refId})`
+          : (i.pricingType === 'load'
+            ? `Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)}`
+            : `${fmtQty(i.qty)} ${i.unit || 'pcs'} x ${fmtPHP(i.price)}`);
         ctx.textAlign = 'left';
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = i.isPaymentEntry ? '#047857' : '#0f172a';
         ctx.font = 'bold 13px monospace';
         ctx.fillText(name, pad, y);
         ctx.textAlign = 'right';
@@ -2895,7 +3176,7 @@
       drawRow('TOTAL', fmtPHP(sale.total), true, '#0f172a');
       drawDashed(y - 6);
       y += 16;
-      drawRow('Method', `${sale.paymentMethod}${isCredit ? (sale.isPaid ? ' (Paid)' : ' (Unpaid)') : ''}`);
+      drawRow('Method', `${formatPaymentMethodLabel(sale.paymentMethod)}${isCredit ? (sale.isPaid ? ' (Paid)' : ' (Unpaid)') : ''}`);
       if (!isCredit) {
         drawRow('Tendered', fmtPHP(sale.tendered));
         drawRow('Change', fmtPHP(sale.change), true, '#0f172a');
@@ -3094,24 +3375,74 @@
     function copyReceiptSummary() {
       const sale = currentReceiptSale;
       if (!sale) return;
+      if (sale.type === 'credit_statement') {
+        const d = new Date(sale.timestamp);
+        const isSettled = Boolean(sale.isSettled);
+        const lines = [
+          `🧾 ${settings.storeName || 'SariPOS'}`,
+          isSettled ? 'Credits Receipt (Paid Statement)' : 'Credits Receipt (Unpaid Statement)',
+          `Customer: ${sale.customerName}`,
+          `Date: ${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+          '----------------------'
+        ];
+        (sale.unpaidTxs || []).forEach(tx => {
+          const td = new Date(tx.timestamp);
+          lines.push(`[Ref: ${tx.id} · ${td.toLocaleDateString()} ${td.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${isSettled ? ' · Paid' : ''}] (${fmtPHP(tx.total)})`);
+          (tx.items || []).forEach(i => {
+            const lineTotal = fmtPHP(i.price * i.qty);
+            if (i.pricingType === 'load') {
+              lines.push(`• ${i.name} — ${lineTotal} (Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)})`);
+            } else {
+              lines.push(`• ${i.name} × ${fmtQty(i.qty)} ${i.unit || 'pcs'} — ${lineTotal}`);
+            }
+          });
+          if (tx.discount > 0) lines.push(`  Discount: -${fmtPHP(tx.discount)}`);
+        });
+        if (Array.isArray(sale.payments) && sale.payments.length > 0) {
+          lines.push('----------------------');
+          lines.push('Payments Applied:');
+          sale.payments.forEach(p => {
+            const pd = new Date(p.timestamp);
+            lines.push(`• Payment Received (${p.id}) · ${pd.toLocaleDateString()} — -${fmtPHP(p.total)}`);
+          });
+        }
+        lines.push('----------------------');
+        lines.push(`${isSettled ? 'Total Paid Credit' : 'Total Unpaid Credit'}: ${fmtPHP(sale.totalUnpaidCredit)}`);
+        lines.push(`Total Payments Applied: -${fmtPHP(sale.totalPayments)}`);
+        lines.push(`NET BALANCE DUE: ${fmtPHP(sale.total)}`);
+        lines.push('Thank you for your patronage!');
+        const tmp = document.createElement('textarea');
+        tmp.value = lines.join('\n');
+        document.body.appendChild(tmp);
+        tmp.select();
+        try { document.execCommand('copy'); showToast('Credits receipt summary copied!'); } catch (e) { showToast('Could not copy receipt summary.', 'error'); }
+        tmp.remove();
+        return;
+      }
+
       const d = new Date(sale.timestamp);
       const isCredit = sale.paymentMethod === 'Credit (utang)' || sale.paymentMethod === 'Store Credit';
+      const isPayment = sale.type === 'credit_payment' || sale.paymentMethod === 'Credit Payment';
       const lines = [
         `🧾 ${settings.storeName || 'SariPOS'}`,
         `Ref: ${sale.id}`,
         `Date: ${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
         `Payment: ${formatPaymentMethodLabel(sale.paymentMethod)}${isCredit ? (sale.isPaid ? ' (Paid)' : ' (Unpaid)') : ''}`
       ];
-      if (isCredit && sale.customerName) lines.push(`Customer: ${sale.customerName}`);
+      if ((isCredit || isPayment) && sale.customerName) lines.push(`Customer: ${sale.customerName}`);
       lines.push('----------------------');
-      (sale.items || []).forEach(i => {
-        const lineTotal = fmtPHP(i.price * i.qty);
-        if (i.pricingType === 'load') {
-          lines.push(`• ${i.name} — ${lineTotal} (Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)})`);
-        } else {
-          lines.push(`• ${i.name} × ${fmtQty(i.qty)} ${i.unit || 'pcs'} — ${lineTotal}`);
-        }
-      });
+      if (isPayment && (!sale.items || sale.items.length === 0)) {
+        lines.push(`• Payment Received · ${sale.customerName || 'Customer'} — ${fmtPHP(sale.total)}`);
+      } else {
+        (sale.items || []).forEach(i => {
+          const lineTotal = fmtPHP(i.price * i.qty);
+          if (i.pricingType === 'load') {
+            lines.push(`• ${i.name} — ${lineTotal} (Load ${fmtPHP(i.loadAmount)} + Fee ${fmtPHP(i.loadFee)})`);
+          } else {
+            lines.push(`• ${i.name} × ${fmtQty(i.qty)} ${i.unit || 'pcs'} — ${lineTotal}`);
+          }
+        });
+      }
       lines.push('----------------------');
       lines.push(`Subtotal: ${fmtPHP(sale.subtotal)}`);
       if (sale.discount > 0) lines.push(`Discount: -${fmtPHP(sale.discount)}`);
@@ -3120,12 +3451,7 @@
         lines.push(`Tendered: ${fmtPHP(sale.tendered)}`);
         lines.push(`Change: ${fmtPHP(sale.change)}`);
       }
-      lines.push('Thank you for your purchase!');
-      const text = lines.join('\n');
-      const tmp = document.createElement('textarea');
-      tmp.value = text;
-      document.body.appendChild(tmp);
-      tmp.select();
+      lines.push(isPayment ? 'Thank you for your payment!' : 'Thank you for your purchase!');
       try { document.execCommand('copy'); showToast('Receipt summary copied!'); } catch (e) { showToast('Could not copy receipt summary.', 'error'); }
       tmp.remove();
     }
@@ -3670,6 +3996,15 @@
       else expandedCreditCustomers.delete(customerName);
     }
 
+    function formatDayGroupLabel(dateObj) {
+      if (!dateObj || isNaN(dateObj.getTime())) return 'UNKNOWN DATE';
+      const weekday = dateObj.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase();
+      const month = dateObj.toLocaleDateString('en-US', { month: 'short' }).toUpperCase();
+      const day = dateObj.getDate();
+      const year = dateObj.getFullYear();
+      return `${weekday}&nbsp;&nbsp;&nbsp;${month} ${day} ${year}`;
+    }
+
     function renderSales() {
       ['today', 'week', 'month', 'all'].forEach(key => {
         const btn = document.getElementById('dateFilter-' + key);
@@ -3700,8 +4035,9 @@
       });
       const customers = Object.values(creditMap).map(c => {
         const legacyPaid = c.transactions.filter(t => t.isPaid && !t.paidViaEvent).reduce((s, t) => s + t.total, 0);
-        c.effectivePaid = c.paidTotal + legacyPaid;
-        c.balance = Math.max(0, Number((c.creditTotal - c.effectivePaid).toFixed(2)));
+        const rawPaid = Number((c.paidTotal + legacyPaid).toFixed(2));
+        c.effectivePaid = Math.min(c.creditTotal, rawPaid);
+        c.balance = Math.max(0, Number((c.creditTotal - rawPaid).toFixed(2)));
         return c;
       }).sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name));
       document.getElementById('salesCountStat').textContent = filteredSales.length;
@@ -3720,7 +4056,7 @@
 
       const ledgerEl = document.getElementById('creditLedgerContainer');
       if (visibleCustomers.length === 0) {
-        ledgerEl.innerHTML = `<div class="p-10 text-center text-slate-400 text-sm">No Credit (utang) purchases found.</div>`;
+        ledgerEl.innerHTML = `<div class="p-10 text-center text-slate-400 text-sm">No Credit purchases found.</div>`;
       } else {
         ledgerEl.innerHTML = visibleCustomers.map((c, cIdx) => {
           const personCollapseId = `credit-person-${cIdx}`;
@@ -3732,9 +4068,9 @@
           ].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
 
           return `
-            <div class="swipe-row border-b border-slate-100" data-swipe-group="credit-cust" ${c.balance > 0 ? `data-swipe-max-right="144"` : ''}>
+            <div class="swipe-row border-b border-slate-100" data-swipe-group="credit-cust" ${c.balance > 0 ? `data-swipe-max-left="144"` : ''}>
               ${c.balance > 0 ? `
-                <div class="swipe-actions swipe-actions-left md:hidden">
+                <div class="swipe-actions swipe-actions-right md:hidden">
                   <button type="button" onclick="closeAllSwipeRows(); openCustomPayModal('${safeName}', ${c.balance})"
                     class="w-[72px] bg-sky-600 active:bg-sky-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1">
                     <i class="fa-solid fa-peso-sign text-xs"></i><span>Pay</span>
@@ -3744,103 +4080,139 @@
                     <i class="fa-solid fa-check text-xs"></i><span>Paid</span>
                   </button>
                 </div>` : ''}
-              <div class="swipe-content p-4 space-y-3 hover:bg-amber-50 transition" data-longpress-customer="${escapeHTML(c.name)}">
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="swipe-content p-3.5 sm:p-4 space-y-3 hover:bg-amber-50 transition" data-longpress-customer="${escapeHTML(c.name)}">
+                <div class="flex items-center justify-between gap-2">
                   <button type="button" onclick="handleSwipeTap(this.closest('.swipe-content'), () => toggleCreditPerson('${safeName}', '${personCollapseId}'))" class="flex items-center gap-2.5 text-left min-w-0 flex-1">
-                    <i id="icon-${personCollapseId}" class="fa-solid fa-chevron-down text-xs text-slate-400 transition-transform ${isExpanded ? 'rotate-180' : ''}"></i>
+                    <i id="icon-${personCollapseId}" class="fa-solid fa-chevron-down text-xs text-slate-400 transition-transform shrink-0 ${isExpanded ? 'rotate-180' : ''}"></i>
                     <div class="min-w-0">
-                      <div class="flex items-center gap-2 flex-wrap">
-                        <span class="font-bold text-slate-900 text-sm">${escapeHTML(c.name)}</span>
+                      <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                        <span class="font-bold text-slate-900 text-sm truncate">${escapeHTML(c.name)}</span>
                         ${c.balance > 0
-                          ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">${c.unpaidCount} Unpaid</span>`
-                          : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Settled</span>`}
+                          ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 shrink-0">${c.unpaidCount} Unpaid</span>`
+                          : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 shrink-0">Settled</span>`}
                       </div>
-                      <p class="text-xs text-slate-500 mt-0.5">${c.txCount} credit transaction(s) · Paid: ${fmtPHP(c.effectivePaid)}${c.balance > 0 ? `<span class="md:hidden text-amber-600/80"> · Swipe →</span>` : ''}</p>
                     </div>
                   </button>
-                  <div class="flex items-center justify-between sm:justify-end gap-2 shrink-0 flex-wrap">
-                    <div class="text-left sm:text-right mr-1">
-                      <p class="text-[10px] font-bold uppercase text-slate-400">Balance</p>
-                      <p class="font-extrabold text-sm ${c.balance > 0 ? 'text-amber-600' : 'text-emerald-600'}">${fmtPHP(c.balance)}</p>
+                  <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
+                    <div class="text-right">
+                      <p class="text-[10px] font-bold uppercase text-slate-400 leading-none">Paid</p>
+                      <p class="font-extrabold text-sm sm:text-base leading-tight mt-0.5 text-emerald-600">${fmtPHP(c.effectivePaid)}</p>
                     </div>
+                    <div class="text-right">
+                      <p class="text-[10px] font-bold uppercase text-slate-400 leading-none">Balance</p>
+                      <p class="font-extrabold text-sm sm:text-base leading-tight mt-0.5 ${c.balance > 0 ? 'text-amber-600' : 'text-emerald-600'}">${fmtPHP(c.balance)}</p>
+                    </div>
+                    <button type="button" onclick="event.stopPropagation(); showCustomerCreditReceipt('${safeName}')" title="Credits Receipt"
+                      class="w-8 h-8 md:w-auto md:h-auto md:px-3 md:py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition shrink-0">
+                      <i class="fa-solid fa-receipt text-xs"></i><span class="hidden md:inline">Receipt</span>
+                    </button>
                     ${c.balance > 0 ? `
                       <button onclick="openCustomPayModal('${safeName}', ${c.balance})" class="hidden md:inline-flex px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">Pay</button>
                       <button onclick="settleCustomerCredit('${safeName}', ${c.balance})" class="hidden md:inline-flex px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Mark Paid</button>
                     ` : ''}
                   </div>
                 </div>
-                <div id="${personCollapseId}" class="${isExpanded ? '' : 'hidden '}pl-4 border-l-2 border-amber-200">
+                <div id="${personCollapseId}" class="${isExpanded ? '' : 'hidden '}pl-2 sm:pl-4 border-l-2 border-amber-200">
                   <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                    <div class="overflow-x-auto">
-                      <table class="w-full text-xs text-left">
-                        <thead class="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          <tr>
-                            <th class="px-3 py-2">Date</th>
-                            <th class="px-3 py-2">Ref / ID</th>
-                            <th class="px-3 py-2">Type</th>
-                            <th class="px-3 py-2">Status</th>
-                            <th class="px-3 py-2 text-right">Amount</th>
-                            <th class="px-3 py-2 text-right">Action</th>
-                          </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-100">
-                          ${merged.map((entry, eIdx) => {
-                            const ed = new Date(entry.timestamp);
-                            const dateStr = `${ed.toLocaleDateString()} ${ed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-                            if (entry.kind === 'payment') {
-                              const p = entry.data;
-                              return `
-                                <tr class="bg-emerald-50/40">
-                                  <td class="px-3 py-2 text-slate-600 whitespace-nowrap">${dateStr}</td>
-                                  <td class="px-3 py-2 font-mono font-bold text-emerald-800">${escapeHTML(p.id)}</td>
-                                  <td class="px-3 py-2 font-bold text-emerald-700">Payment</td>
-                                  <td class="px-3 py-2"><span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Received</span></td>
-                                  <td class="px-3 py-2 text-right font-extrabold text-emerald-600 whitespace-nowrap">+${fmtPHP(p.total)}</td>
-                                  <td class="px-3 py-2 text-right whitespace-nowrap">
-                                    <button type="button" onclick="event.stopPropagation(); deleteTransaction('${p.id}')" title="Delete payment"
-                                      class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 inline-flex items-center justify-center">
-                                      <i class="fa-solid fa-trash text-[11px]"></i>
-                                    </button>
-                                  </td>
-                                </tr>`;
-                            }
-                            const tx = entry.data;
-                            const txCollapseId = `credit-tx-${cIdx}-${eIdx}`;
-                            return `
-                              <tr class="hover:bg-slate-50 transition cursor-pointer" onclick="toggleCollapse('${txCollapseId}')">
-                                <td class="px-3 py-2 text-slate-600 whitespace-nowrap">
-                                  <i id="icon-${txCollapseId}" class="fa-solid fa-chevron-down text-[10px] text-slate-400 mr-1.5 transition-transform"></i>${dateStr}
-                                </td>
-                                <td class="px-3 py-2 font-mono font-bold text-slate-800">${escapeHTML(tx.id)}</td>
-                                <td class="px-3 py-2 font-semibold text-amber-800">Credit</td>
-                                <td class="px-3 py-2">
-                                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${tx.isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">
-                                    ${tx.isPaid ? 'Paid' : 'Unpaid'}
-                                  </span>
-                                </td>
-                                <td class="px-3 py-2 text-right font-extrabold text-rose-600 whitespace-nowrap">-${fmtPHP(tx.total)}</td>
-                                <td class="px-3 py-2 text-right">
-                                  <button type="button" onclick="event.stopPropagation(); deleteTransaction('${tx.id}')" title="Delete credit entry"
-                                    class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 inline-flex items-center justify-center">
-                                    <i class="fa-solid fa-trash text-[11px]"></i>
-                                  </button>
-                                </td>
-                              </tr>
-                              <tr id="${txCollapseId}" class="hidden bg-slate-50/70">
-                                <td colspan="6" class="px-4 py-2">
-                                  <ul class="space-y-1 list-disc pl-4 text-slate-600">
-                                    ${(tx.items || []).map(item => `
-                                      <li class="flex justify-between gap-2 text-[11px]">
-                                        <span class="truncate">${escapeHTML(item.name)} <span class="text-slate-400">(${fmtQty(item.qty)} ${escapeHTML(item.unit || 'pcs')})</span></span>
-                                        <span class="font-semibold text-slate-800 shrink-0">${fmtPHP(item.price * item.qty)}</span>
-                                      </li>
-                                    `).join('')}
-                                  </ul>
-                                </td>
-                              </tr>`;
-                          }).join('')}
-                        </tbody>
-                      </table>
+                    <!-- Unified Card List View (Mobile & Desktop) grouped by Day/Date -->
+                    <div class="divide-y divide-slate-100">
+                      ${(() => {
+                        const dayGroups = [];
+                        const dayGroupMap = {};
+                        merged.forEach(entry => {
+                          const ed = new Date(entry.timestamp);
+                          const dayKey = isNaN(ed.getTime()) ? 'unknown' : `${ed.getFullYear()}-${String(ed.getMonth() + 1).padStart(2, '0')}-${String(ed.getDate()).padStart(2, '0')}`;
+                          const dayLabel = formatDayGroupLabel(ed);
+                          if (!dayGroupMap[dayKey]) {
+                            dayGroupMap[dayKey] = { key: dayKey, label: dayLabel, entries: [] };
+                            dayGroups.push(dayGroupMap[dayKey]);
+                          }
+                          dayGroupMap[dayKey].entries.push(entry);
+                        });
+                        return dayGroups.map(dg => `
+                          <div>
+                            <div class="px-3 py-1.5 bg-slate-50 border-b border-slate-200/70 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                              ${dg.label}
+                            </div>
+                            <div class="divide-y divide-slate-100">
+                              ${dg.entries.map(entry => {
+                                const ed = new Date(entry.timestamp);
+                                const timeStr = isNaN(ed.getTime()) ? '' : ed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                                if (entry.kind === 'payment') {
+                                  const p = entry.data;
+                                  const pIdx = sales.findIndex(x => x.id === p.id);
+                                  return `
+                                    <div class="swipe-row" data-swipe-group="credit-tx" data-swipe-max-left="72">
+                                      <div class="swipe-actions swipe-actions-right md:hidden">
+                                        <button type="button" onclick="closeAllSwipeRows(); deleteTransaction('${p.id}')" title="Delete payment"
+                                          class="w-[72px] bg-rose-600 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1">
+                                          <i class="fa-solid fa-trash text-xs"></i><span>Delete</span>
+                                        </button>
+                                      </div>
+                                      <div class="swipe-content p-3 bg-emerald-50/50 hover:bg-emerald-50 transition cursor-pointer flex items-center justify-between gap-3"
+                                        onclick="handleSwipeTap(this, () => { const rec = sales.find(x => x.id === '${p.id}') || sales[${pIdx}]; if (rec) showReceipt(rec); })">
+                                        <div class="flex items-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap min-w-0 flex-1">
+                                          <span class="font-mono font-bold text-xs leading-none inline-flex items-center text-emerald-800 sm:w-24 shrink-0 truncate">${escapeHTML(p.id)}</span>
+                                          <span class="text-xs font-normal leading-none inline-flex items-center text-emerald-700/80 sm:w-16 shrink-0">${timeStr}</span>
+                                          <span class="text-[10px] font-bold leading-none inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 sm:w-28 shrink-0">Payment</span>
+                                        </div>
+                                        <div class="flex items-center justify-end gap-2 sm:gap-3 shrink-0">
+                                          <span class="font-extrabold text-xs leading-none inline-flex items-center justify-end text-emerald-600 text-right sm:w-24">+${fmtPHP(p.total)}</span>
+                                          <div class="hidden md:flex items-center justify-end gap-1.5 w-[92px] shrink-0">
+                                            <button type="button" onclick="event.stopPropagation(); deleteTransaction('${p.id}')" title="Delete payment"
+                                              class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 inline-flex items-center justify-center shrink-0">
+                                              <i class="fa-solid fa-trash text-[11px]"></i>
+                                            </button>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </div>`;
+                                }
+                                const tx = entry.data;
+                                const txIdx = sales.indexOf(tx);
+                                return `
+                                  <div class="swipe-row" data-swipe-group="credit-tx" data-swipe-max-left="${!tx.isPaid ? '144' : '72'}">
+                                    <div class="swipe-actions swipe-actions-right md:hidden">
+                                      ${!tx.isPaid ? `
+                                        <button type="button" onclick="closeAllSwipeRows(); paySingleCreditTransaction('${tx.id}')" title="Mark Transaction Paid"
+                                          class="w-[72px] bg-emerald-600 active:bg-emerald-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1">
+                                          <i class="fa-solid fa-check text-xs"></i><span>Pay</span>
+                                        </button>
+                                      ` : ''}
+                                      <button type="button" onclick="closeAllSwipeRows(); deleteTransaction('${tx.id}')" title="Delete credit entry"
+                                        class="w-[72px] bg-rose-600 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1">
+                                        <i class="fa-solid fa-trash text-xs"></i><span>Delete</span>
+                                      </button>
+                                    </div>
+                                    <div class="swipe-content p-3 hover:bg-slate-50 transition cursor-pointer flex items-center justify-between gap-3"
+                                      onclick="handleSwipeTap(this, () => showReceipt(sales[${txIdx}]))">
+                                      <div class="flex items-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap min-w-0 flex-1">
+                                        <span class="font-mono font-bold text-xs leading-none inline-flex items-center text-slate-800 sm:w-24 shrink-0 truncate">${escapeHTML(tx.id)}</span>
+                                        <span class="text-xs font-normal leading-none inline-flex items-center text-slate-500 sm:w-16 shrink-0">${timeStr}</span>
+                                        <span class="text-[10px] font-bold leading-none inline-flex items-center justify-center px-2 py-0.5 rounded-full sm:w-28 shrink-0 ${tx.isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">${tx.isPaid ? 'Paid' : 'Unpaid'}</span>
+                                      </div>
+                                      <div class="flex items-center justify-end gap-2 sm:gap-3 shrink-0">
+                                        <span class="font-extrabold text-xs leading-none inline-flex items-center justify-end text-rose-600 text-right sm:w-24">-${fmtPHP(tx.total)}</span>
+                                        <div class="hidden md:flex items-center justify-end gap-1.5 w-[92px] shrink-0">
+                                          ${!tx.isPaid ? `
+                                            <button type="button" onclick="event.stopPropagation(); paySingleCreditTransaction('${tx.id}')" title="Mark Transaction Paid"
+                                              class="px-2.5 h-7 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 inline-flex items-center justify-center gap-1 text-[11px] font-bold shrink-0">
+                                              <i class="fa-solid fa-check text-[10px]"></i> Pay
+                                            </button>
+                                          ` : ''}
+                                          <button type="button" onclick="event.stopPropagation(); deleteTransaction('${tx.id}')" title="Delete credit entry"
+                                            class="w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 inline-flex items-center justify-center shrink-0">
+                                            <i class="fa-solid fa-trash text-[11px]"></i>
+                                          </button>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>`;
+                              }).join('')}
+                            </div>
+                          </div>
+                        `).join('');
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -3900,40 +4272,65 @@
               <span class="text-xs font-extrabold ${totalClass} shrink-0">${totalStr}</span>
             </button>
             <div id="${groupId}" class="divide-y divide-slate-100">
-              ${grp.items.map(s => {
-                const idx = sales.indexOf(s);
-                const isPay = isPaymentEvent(s);
-                const isCredit = isCreditTx(s);
-                const amountClass = isPay ? 'text-emerald-600' : (isCredit && !s.isPaid ? 'text-rose-600' : 'text-slate-900');
-                const amountText = isPay ? `+${fmtPHP(s.total)}` : (isCredit && !s.isPaid ? `-${fmtPHP(s.total)}` : fmtPHP(s.total));
-                const badgeClass = isPay ? 'bg-emerald-100 text-emerald-700' : (isCredit ? (s.isPaid ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-100 text-rose-700') : 'bg-indigo-50 text-indigo-700');
-                const badgeLabel = isPay ? 'Credit Payment' : `${formatPaymentMethodLabel(s.paymentMethod)}${isCredit ? (s.isPaid ? ' · Paid' : ' · Unpaid') : ''}`;
-                return `
-                <div class="swipe-row" data-swipe-group="sales" data-swipe-max-left="72">
-                  <div class="swipe-actions swipe-actions-right md:hidden">
-                    <button type="button" onclick="closeAllSwipeRows(); deleteTransaction('${s.id}')" title="Delete Transaction"
-                      class="w-[72px] bg-rose-600 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1">
-                      <i class="fa-solid fa-trash text-xs"></i><span>Delete</span>
-                    </button>
-                  </div>
-                  <div class="swipe-content p-4 flex items-center justify-between gap-3 hover:bg-slate-50 transition cursor-pointer"
-                    onclick="handleSwipeTap(this, () => showReceipt(sales[${idx}]))">
-                    <div class="min-w-0">
-                      <div class="flex items-center gap-2 flex-wrap">
-                        <span class="font-bold text-slate-900 text-sm">${escapeHTML(s.id)}</span>
-                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeClass}">${escapeHTML(badgeLabel)}</span>
-                        ${s.customerName ? `<span class="text-[11px] font-semibold text-slate-600"><i class="fa-solid fa-user mr-1 text-slate-400"></i>${escapeHTML(s.customerName)}</span>` : ''}
-                      </div>
-                      <p class="text-xs text-slate-500 mt-0.5">${new Date(s.timestamp).toLocaleString()}<span class="md:hidden text-slate-400"> · Swipe ←</span></p>
+              ${(() => {
+                const dayGroups = [];
+                const dayGroupMap = {};
+                grp.items.forEach(s => {
+                  const sd = new Date(s.timestamp);
+                  const dayKey = isNaN(sd.getTime()) ? 'unknown' : `${sd.getFullYear()}-${String(sd.getMonth() + 1).padStart(2, '0')}-${String(sd.getDate()).padStart(2, '0')}`;
+                  const dayLabel = formatDayGroupLabel(sd);
+                  if (!dayGroupMap[dayKey]) {
+                    dayGroupMap[dayKey] = { key: dayKey, label: dayLabel, entries: [] };
+                    dayGroups.push(dayGroupMap[dayKey]);
+                  }
+                  dayGroupMap[dayKey].entries.push(s);
+                });
+                return dayGroups.map(dg => `
+                  <div>
+                    <div class="px-4 py-1.5 bg-slate-50 border-b border-slate-200/70 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      ${dg.label}
                     </div>
-                    <div class="flex items-center gap-2 shrink-0">
-                      <span class="font-extrabold text-sm ${amountClass}">${amountText}</span>
-                      <button type="button" onclick="event.stopPropagation(); showReceipt(sales[${idx}])" class="hidden md:inline-flex px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold"><i class="fa-solid fa-receipt"></i></button>
-                      <button type="button" onclick="event.stopPropagation(); deleteTransaction('${s.id}')" class="hidden md:inline-flex px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-600 text-xs font-bold"><i class="fa-solid fa-trash"></i></button>
+                    <div class="divide-y divide-slate-100">
+                      ${dg.entries.map(s => {
+                        const idx = sales.indexOf(s);
+                        const sd = new Date(s.timestamp);
+                        const timeStr = isNaN(sd.getTime()) ? '' : sd.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                        const isPay = isPaymentEvent(s);
+                        const isCredit = isCreditTx(s);
+                        const amountClass = isPay ? 'text-emerald-600' : (isCredit && !s.isPaid ? 'text-rose-600' : 'text-slate-900');
+                        const amountText = isPay ? `+${fmtPHP(s.total)}` : (isCredit && !s.isPaid ? `-${fmtPHP(s.total)}` : fmtPHP(s.total));
+                        const badgeClass = isPay ? 'bg-emerald-100 text-emerald-700' : (isCredit ? (s.isPaid ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-100 text-rose-700') : 'bg-indigo-50 text-indigo-700');
+                        const badgeLabel = isPay ? 'Credit Payment' : `${formatPaymentMethodLabel(s.paymentMethod)}${isCredit ? (s.isPaid ? ' · Paid' : ' · Unpaid') : ''}`;
+                        return `
+                        <div class="swipe-row" data-swipe-group="sales" data-swipe-max-left="72">
+                          <div class="swipe-actions swipe-actions-right md:hidden">
+                            <button type="button" onclick="closeAllSwipeRows(); deleteTransaction('${s.id}')" title="Delete Transaction"
+                              class="w-[72px] bg-rose-600 active:bg-rose-700 text-white text-[11px] font-bold flex flex-col items-center justify-center gap-1">
+                              <i class="fa-solid fa-trash text-xs"></i><span>Delete</span>
+                            </button>
+                          </div>
+                          <div class="swipe-content px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 transition cursor-pointer"
+                            onclick="handleSwipeTap(this, () => showReceipt(sales[${idx}]))">
+                            <div class="flex items-center gap-2 sm:gap-3 flex-wrap sm:flex-nowrap min-w-0 flex-1">
+                              <span class="font-mono font-bold text-xs leading-none inline-flex items-center ${isPay ? 'text-emerald-800' : 'text-slate-800'} sm:w-24 shrink-0 truncate">${escapeHTML(s.id)}</span>
+                              <span class="text-xs font-normal leading-none inline-flex items-center text-slate-500 sm:w-16 shrink-0">${timeStr}</span>
+                              <span class="text-[10px] font-bold leading-none inline-flex items-center justify-center px-2 py-0.5 rounded-full shrink-0 ${badgeClass}">${escapeHTML(badgeLabel)}</span>
+                              ${s.customerName ? `<span class="text-xs font-normal leading-none inline-flex items-center text-slate-500 truncate"><i class="fa-solid fa-user mr-1 text-slate-400 text-[10px]"></i>${escapeHTML(s.customerName)}</span>` : ''}
+                            </div>
+                            <div class="flex items-center justify-end gap-2 sm:gap-3 shrink-0">
+                              <span class="font-extrabold text-xs leading-none inline-flex items-center justify-end ${amountClass} text-right sm:w-24">${amountText}</span>
+                              <button type="button" onclick="event.stopPropagation(); deleteTransaction('${s.id}')" title="Delete Transaction"
+                                class="hidden md:inline-flex w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 items-center justify-center shrink-0">
+                                <i class="fa-solid fa-trash text-[11px]"></i>
+                              </button>
+                            </div>
+                          </div>
+                        </div>`;
+                      }).join('')}
                     </div>
                   </div>
-                </div>`;
-              }).join('')}
+                `).join('');
+              })()}
             </div>
           </div>`;
       }).join('');
@@ -3968,7 +4365,8 @@
       if (!activeCustomPayCustomer) return;
       const amt = parseFloat(document.getElementById('customPayAmount').value) || 0;
       if (amt <= 0) return showToast('Enter a valid payment amount.', 'error');
-      recordCreditPayment(activeCustomPayCustomer, amt, activeCustomPayBalance - amt <= 0.009);
+      const payAmt = Math.min(amt, activeCustomPayBalance);
+      recordCreditPayment(activeCustomPayCustomer, payAmt, activeCustomPayBalance - amt <= 0.009);
       closeCustomPayModal();
     }
 
@@ -3993,6 +4391,58 @@
 
     function settleCustomerCredit(customerName, balance) {
       showConfirm('Mark Balance as Paid?', `Mark all unpaid Credit for "${customerName}" (${fmtPHP(balance)}) as paid?`, () => recordCreditPayment(customerName, balance, true));
+    }
+
+    function paySingleCreditTransaction(txId) {
+      const tx = sales.find(x => x.id === txId);
+      if (!tx || tx.isPaid) return;
+      const isCreditTx = (x) => x.paymentMethod === 'Credit (utang)' || x.paymentMethod === 'Store Credit';
+      const isPaymentEvent = (x) => x.type === 'credit_payment' || x.paymentMethod === 'Credit Payment';
+      const customerName = (tx.customerName || 'Unknown Customer').trim();
+      const custSales = sales.filter(x => (x.customerName || 'Unknown Customer').trim() === customerName);
+      const creditTotal = custSales.filter(x => isCreditTx(x)).reduce((s, x) => s + (Number(x.total) || 0), 0);
+      const paidEventsTotal = custSales.filter(x => isPaymentEvent(x)).reduce((s, x) => s + (Number(x.total) || 0), 0);
+      const legacyPaid = custSales.filter(x => isCreditTx(x) && x.isPaid && !x.paidViaEvent).reduce((s, x) => s + (Number(x.total) || 0), 0);
+      const remainingBalance = Math.max(0, Number((creditTotal - (paidEventsTotal + legacyPaid)).toFixed(2)));
+      const payAmount = Math.min(Number(tx.total) || 0, remainingBalance);
+
+      const confirmMsg = payAmount > 0
+        ? `Record ${fmtPHP(payAmount)} payment for "${tx.id}" (${customerName})?`
+        : `Mark "${tx.id}" (${customerName}) as paid? (Already covered by prior payments.)`;
+
+      showConfirm('Mark Transaction Paid?', confirmMsg, () => {
+        const nowIso = new Date().toISOString();
+        tx.isPaid = true;
+        tx.paidAt = nowIso;
+        tx.paidViaEvent = true;
+        sendCloudEvent('sale_upsert', { sale: tx });
+
+        if (payAmount > 0) {
+          const payEvent = {
+            id: 'PAY-' + Date.now().toString().slice(-6),
+            type: 'credit_payment',
+            timestamp: nowIso,
+            items: [],
+            subtotal: payAmount,
+            discount: 0,
+            total: payAmount,
+            profit: 0,
+            paymentMethod: 'Credit Payment',
+            customerName,
+            isPaid: true,
+            tendered: payAmount,
+            change: 0
+          };
+          sales.unshift(payEvent);
+          sendCloudEvent('sale_upsert', { sale: payEvent });
+        }
+
+        saveSales();
+        renderSales();
+        showToast(payAmount > 0
+          ? `Marked ${tx.id} as paid (${fmtPHP(payAmount)})!`
+          : `Marked ${tx.id} as paid (already covered by prior payments).`);
+      });
     }
 
     function closeEditCustomerModal() {
