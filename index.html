@@ -1044,9 +1044,19 @@
         </div>
         <div id="creditCustomerSection" class="hidden space-y-1.5 bg-amber-50 border border-amber-200 rounded-xl p-3">
           <label for="creditCustomerName" class="block text-xs font-bold text-amber-900">Customer Name (Credit) *</label>
-          <input id="creditCustomerName" type="text" list="creditCustomerOptions" placeholder="e.g., Juan Dela Cruz"
-            class="w-full px-3 py-2 bg-white border border-amber-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500" />
-          <datalist id="creditCustomerOptions"></datalist>
+          <div class="relative">
+            <input id="creditCustomerName" type="text" autocomplete="off"
+              placeholder="e.g., Juan Dela Cruz"
+              onfocus="openCreditCustomerDropdown()"
+              oninput="renderCreditCustomerDropdown(this.value)"
+              class="w-full pl-3 pr-9 py-2 bg-white border border-amber-300 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            <button type="button" onclick="toggleCreditCustomerDropdown()" title="Show customers"
+              class="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg text-amber-500 hover:bg-amber-100 flex items-center justify-center transition">
+              <i class="fa-solid fa-chevron-down text-[11px]"></i>
+            </button>
+            <div id="creditCustomerDropdown"
+              class="hidden absolute left-0 right-0 top-full mt-1 max-h-48 overflow-y-auto bg-white border border-amber-200 rounded-xl shadow-lg z-30 divide-y divide-slate-100"></div>
+          </div>
           <p class="text-[11px] text-amber-700">This purchase will be logged under this person's Outstanding Credit in Sales History.</p>
         </div>
         <div id="cashTenderedSection" class="space-y-2.5">
@@ -2696,7 +2706,8 @@
       document.getElementById('modalAmountDue').textContent = fmtPHP(total);
       document.getElementById('cashTenderedInput').value = total.toFixed(2);
       document.getElementById('creditCustomerName').value = '';
-      updateCreditCustomerDatalist();
+      closeCreditCustomerDropdown();
+      renderCreditCustomerDropdown('');
       selectPaymentMethod('Cash');
       const cfg = getCurrencyConfig();
       const billBtns = cfg.bills.filter(v => v >= total);
@@ -2708,14 +2719,87 @@
       modal.classList.add('flex');
     }
 
-    function updateCreditCustomerDatalist() {
-      const dl = document.getElementById('creditCustomerOptions');
-      if (!dl) return;
-      const names = [...new Set(sales.map(s => (s.customerName || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-      dl.innerHTML = names.map(n => `<option value="${escapeHTML(n)}"></option>`).join('');
+    function getCreditCustomerSummaries() {
+      const isCreditTx = (x) => x.paymentMethod === 'Credit (utang)' || x.paymentMethod === 'Store Credit';
+      const isPaymentEvent = (x) => x.type === 'credit_payment' || x.paymentMethod === 'Credit Payment';
+      const map = {};
+      sales.forEach(tx => {
+        if (!isCreditTx(tx) && !isPaymentEvent(tx)) return;
+        const name = (tx.customerName || '').trim();
+        if (!name) return;
+        if (!map[name]) map[name] = { name, creditTotal: 0, paidTotal: 0, legacyPaid: 0 };
+        if (isCreditTx(tx)) {
+          map[name].creditTotal += Number(tx.total) || 0;
+          if (tx.isPaid && !tx.paidViaEvent) map[name].legacyPaid += Number(tx.total) || 0;
+        } else {
+          map[name].paidTotal += Number(tx.total) || 0;
+        }
+      });
+      return Object.values(map).map(c => {
+        const balance = Math.max(0, Number((c.creditTotal - (c.paidTotal + c.legacyPaid)).toFixed(2)));
+        return { name: c.name, balance };
+      }).sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name));
     }
 
+    function renderCreditCustomerDropdown(query = '') {
+      const dd = document.getElementById('creditCustomerDropdown');
+      if (!dd) return;
+      const q = String(query || '').trim().toLowerCase();
+      const customers = getCreditCustomerSummaries();
+      const filtered = q ? customers.filter(c => c.name.toLowerCase().includes(q)) : customers;
+      if (filtered.length === 0) {
+        dd.innerHTML = `<div class="px-3 py-2.5 text-xs text-slate-400 text-center">${q ? 'New customer will be created' : 'No credit customers yet'}</div>`;
+        return;
+      }
+      dd.innerHTML = filtered.map(c => {
+        const safeName = escapeJSAttr(c.name);
+        const badge = c.balance > 0
+          ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 shrink-0">Unpaid: ${fmtPHP(c.balance)}</span>`
+          : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 shrink-0">Settled</span>`;
+        return `
+          <button type="button" onclick="selectCreditCustomer('${safeName}')"
+            class="w-full px-3 py-2.5 hover:bg-amber-50 active:bg-amber-100 flex items-center justify-between gap-2 text-left transition">
+            <span class="font-semibold text-slate-800 text-xs truncate">${escapeHTML(c.name)}</span>
+            ${badge}
+          </button>`;
+      }).join('');
+    }
+
+    function openCreditCustomerDropdown() {
+      const dd = document.getElementById('creditCustomerDropdown');
+      const input = document.getElementById('creditCustomerName');
+      if (!dd) return;
+      renderCreditCustomerDropdown(input ? input.value : '');
+      dd.classList.remove('hidden');
+    }
+
+    function closeCreditCustomerDropdown() {
+      const dd = document.getElementById('creditCustomerDropdown');
+      if (dd) dd.classList.add('hidden');
+    }
+
+    function toggleCreditCustomerDropdown() {
+      const dd = document.getElementById('creditCustomerDropdown');
+      if (!dd) return;
+      if (dd.classList.contains('hidden')) openCreditCustomerDropdown();
+      else closeCreditCustomerDropdown();
+    }
+
+    function selectCreditCustomer(name) {
+      const input = document.getElementById('creditCustomerName');
+      if (input) input.value = name;
+      closeCreditCustomerDropdown();
+    }
+
+    document.addEventListener('click', (e) => {
+      const section = document.getElementById('creditCustomerSection');
+      if (section && !section.contains(e.target)) {
+        closeCreditCustomerDropdown();
+      }
+    });
+
     function closeCheckoutModal() {
+      closeCreditCustomerDropdown();
       const modal = document.getElementById('checkoutModal');
       modal.classList.add('hidden');
       modal.classList.remove('flex');
@@ -4304,15 +4388,24 @@
                   const dayKey = isNaN(sd.getTime()) ? 'unknown' : `${sd.getFullYear()}-${String(sd.getMonth() + 1).padStart(2, '0')}-${String(sd.getDate()).padStart(2, '0')}`;
                   const dayLabel = formatDayGroupLabel(sd);
                   if (!dayGroupMap[dayKey]) {
-                    dayGroupMap[dayKey] = { key: dayKey, label: dayLabel, entries: [] };
+                    dayGroupMap[dayKey] = { key: dayKey, label: dayLabel, entries: [], totalNet: 0 };
                     dayGroups.push(dayGroupMap[dayKey]);
                   }
                   dayGroupMap[dayKey].entries.push(s);
+                  const isPay = isPaymentEvent(s);
+                  const isCredit = isCreditTx(s);
+                  if (isPay) dayGroupMap[dayKey].totalNet += s.total;
+                  else if (isCredit && !s.isPaid) dayGroupMap[dayKey].totalNet -= s.total;
+                  else dayGroupMap[dayKey].totalNet += s.total;
                 });
-                return dayGroups.map(dg => `
+                return dayGroups.map(dg => {
+                  const dayTotalClass = dg.totalNet < 0 ? 'text-rose-600' : 'text-indigo-700';
+                  const dayTotalStr = dg.totalNet < 0 ? `-${fmtPHP(Math.abs(dg.totalNet))}` : fmtPHP(dg.totalNet);
+                  return `
                   <div>
-                    <div class="px-4 py-1.5 bg-slate-50 border-b border-slate-200/70 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      ${dg.label}
+                    <div class="px-4 py-1.5 bg-slate-50 border-b border-slate-200/70 flex items-center justify-between gap-2">
+                      <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">${dg.label}</span>
+                      <span class="text-[10px] font-extrabold ${dayTotalClass} shrink-0">${dayTotalStr}</span>
                     </div>
                     <div class="divide-y divide-slate-100">
                       ${dg.entries.map(s => {
@@ -4353,7 +4446,8 @@
                       }).join('')}
                     </div>
                   </div>
-                `).join('');
+                `;
+                }).join('');
               })()}
             </div>
           </div>`;
